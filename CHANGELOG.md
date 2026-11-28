@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.4
 
 - Breaking: `sd::Card` and `host_controller::Identity` keep their fields to the crate and give
   each one a getter of the same name (`card.blocks()`, `identity.card_detect()`), and
