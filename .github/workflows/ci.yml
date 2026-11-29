@@ -14,7 +14,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: partsfoundry/crate-workflows/.github/workflows/check.yml@6788a79d591e27062653d33ee4ffd51e0b8f6de2
+    uses: partsfoundry/crate-workflows/.github/workflows/check.yml@16c0ba3f204ce02cb60fa6a125919d862760eda8
     with:
       # Bare-metal targets the crate builds for, space-separated; empty for a host-only crate.
       targets: aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
