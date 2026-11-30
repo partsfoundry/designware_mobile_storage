@@ -11,9 +11,10 @@ sentence beside it.
   region's length. Nothing else reaches the memory. It stays mapped. Its shape is unchanged;
   an implementer writes `unsafe impl` with a `SAFETY` comment. The crate denies `unsafe_code`
   everywhere else.
-- The driver never releases a region the IDMAC may still reach. When stopping the IDMAC does not
-  clear, dropping the controller leaks the region with `core::mem::forget`.
-  `HostController::into_registers` stops the IDMAC again first, and still hands the window back.
+- The driver never releases a region the internal direct memory access controller (IDMAC) may
+  still reach. When stopping the IDMAC does not clear, dropping the controller leaks the region
+  with `core::mem::forget`. `HostController::into_registers` stops the IDMAC again first, and
+  still hands the window back.
 
 ## 0.1.0-pre.4
 
