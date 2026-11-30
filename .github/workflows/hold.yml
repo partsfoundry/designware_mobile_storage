@@ -6,4 +6,4 @@ permissions:
   pull-requests: read
 jobs:
   hold:
-    uses: partsfoundry/crate-workflows/.github/workflows/hold.yml@16c0ba3f204ce02cb60fa6a125919d862760eda8
+    uses: partsfoundry/crate-workflows/.github/workflows/hold.yml@cc024774fc2924456426f24b1c0a4fcc6d1cdf64
