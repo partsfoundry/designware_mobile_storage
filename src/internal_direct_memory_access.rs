@@ -51,10 +51,9 @@ use crate::registers;
 ///
 /// # Contract
 ///
-/// - The bus address and the length stay the same for the region's life. The region starts on a
-///   page (4096 bytes, `PAGE_BYTES`) and holds one page of descriptors, then 1 to [`MAXIMUM_DESCRIPTORS`]
-///   data pages, all below 4 GiB as the controller addresses them; [`InternalDirectMemoryAccess::new`]
-///   refuses anything else.
+/// - The region starts on a page (4096 bytes, `PAGE_BYTES`) and holds one page of descriptors,
+///   then 1 to [`MAXIMUM_DESCRIPTORS`] data pages, all below 4 GiB as the controller addresses
+///   them; [`InternalDirectMemoryAccess::new`] refuses anything else.
 /// - The driver keeps every offset inside the region, and the proofs hold it to that.
 /// - [`barrier`](Self::barrier) is called twice in each transfer: after the driver writes the
 ///   descriptors and the data, before the register writes that start the controller; and after
@@ -69,25 +68,15 @@ use crate::registers;
 ///   invalidates them, and [`read_u32`](Self::read_u32) and [`read_bytes`](Self::read_bytes)
 ///   invalidate the lines they read first. The driver does no cache maintenance of its own.
 ///
-/// The value is the region: whoever holds it holds the memory. [`InternalDirectMemoryAccess`]
-/// takes it by value, reads its bus address once, and keeps it inside the [`HostController`]
-/// for the controller's life; no driver call hands it back or replaces it. Every transfer clears
-/// the IDMAC's enables and resets it before it returns, and reports a reset that does not clear,
-/// so between calls no engine is armed on a chain in the region. The driver trusts that its register window is this controller's: a caller that writes
-/// the descriptor list address through [`HostController::registers_mut`] can undo that.
-///
 /// # Safety
 ///
-/// The driver hands the controller addresses built from
-/// [`direct_memory_access_bus_address`](Self::direct_memory_access_bus_address), and the
-/// controller reads and writes them with nothing in Rust checking. An implementation promises four
-/// things, for as long as the value lives:
+/// The controller reads and writes the addresses the driver builds from the bus address, with
+/// nothing in Rust checking. An implementation promises four things, for as long as the value lives:
 ///
-/// 1. **The bus address is where the controller sees this memory.** The controller's access to
-///    [`direct_memory_access_bus_address`](Self::direct_memory_access_bus_address) plus an offset
-///    reaches the same byte the methods reach at that offset, for every offset in the region, and
-///    every call returns the same address. Behind an input-output memory management unit (IOMMU)
-///    or a bus offset it is the address the controller uses, not the processor's physical one.
+/// 1. **The bus address is where the controller sees this memory.** The controller's access to the
+///    bus address plus an offset reaches the byte the methods reach at that offset, for every
+///    offset in the region, and every call returns the same address. Behind an input-output memory
+///    management unit (IOMMU) or a bus offset it is the controller's address, not the physical one.
 /// 2. **The memory is valid for the region's length.** It is [`bytes`](Self::bytes) long,
 ///    contiguous as the controller sees it, and every call returns the same length.
 /// 3. **Nobody else accesses it.** Apart from the controller, the memory is read and written only
@@ -251,6 +240,14 @@ impl core::error::Error for Refusal {}
 /// **A region the IDMAC can use**, checked against the controller once. Only
 /// [`InternalDirectMemoryAccess::new`] makes one, so a [`HostController`] holding one has an IDMAC, 32-bit
 /// descriptors and a region they can address.
+///
+/// The value is the region: whoever holds it holds the memory. This takes the region by value,
+/// reads its bus address once, and stays inside the [`HostController`] for the controller's life;
+/// no driver call hands the region back or replaces it. Every transfer clears the IDMAC's enables
+/// and resets it before it returns, and reports a reset that does not clear, so between calls no
+/// engine is armed on a chain in the region. The driver trusts that its register window is this
+/// controller's: a caller that writes the descriptor list address through
+/// [`HostController::registers_mut`] can undo that.
 #[doc(alias = "idmac")]
 pub struct InternalDirectMemoryAccess<D> {
     region: D,
