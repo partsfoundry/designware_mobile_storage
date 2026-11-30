@@ -1,4 +1,5 @@
 #![no_std]
+#![deny(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
 // Adapted from OpenBSD's `sys/dev/fdt/dwmmc.c` revision 1.33 (register map, reset, clock, bus

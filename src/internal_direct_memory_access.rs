@@ -68,7 +68,36 @@ use crate::registers;
 ///   mapping works only if `barrier` writes the region's dirty lines back to memory and
 ///   invalidates them, and [`read_u32`](Self::read_u32) and [`read_bytes`](Self::read_bytes)
 ///   invalidate the lines they read first. The driver does no cache maintenance of its own.
-pub trait DirectMemoryAccessRegion {
+///
+/// The value is the region: whoever holds it holds the memory. [`InternalDirectMemoryAccess`]
+/// takes it by value, reads its bus address once, and keeps it inside the [`HostController`]
+/// for the controller's life; no driver call hands it back or replaces it. Every transfer clears
+/// the IDMAC's enables and resets it before it returns, and reports a reset that does not clear,
+/// so between calls no engine is armed on a chain in the region. The driver trusts that its register window is this controller's: a caller that writes
+/// the descriptor list address through [`HostController::registers_mut`] can undo that.
+///
+/// # Safety
+///
+/// The driver hands the controller addresses built from
+/// [`direct_memory_access_bus_address`](Self::direct_memory_access_bus_address), and the
+/// controller reads and writes them with nothing in Rust checking. An implementation promises four
+/// things, for as long as the value lives:
+///
+/// 1. **The bus address is where the controller sees this memory.** The controller's access to
+///    [`direct_memory_access_bus_address`](Self::direct_memory_access_bus_address) plus an offset
+///    reaches the same byte the methods reach at that offset, for every offset in the region, and
+///    every call returns the same address. Behind an input-output memory management unit (IOMMU)
+///    or a bus offset it is the address the controller uses, not the processor's physical one.
+/// 2. **The memory is valid for the region's length.** It is [`bytes`](Self::bytes) long,
+///    contiguous as the controller sees it, and every call returns the same length.
+/// 3. **Nobody else accesses it.** Apart from the controller, the memory is read and written only
+///    through this trait's methods on this one value: no other mapping, no copy of the value that
+///    reaches the same memory, no other device.
+/// 4. **It stays mapped while the value lives.** The memory is not freed, unmapped or handed to
+///    anything else until the value is dropped, so a value that is never dropped (leaked with
+///    `core::mem::forget`, for example) keeps it forever.
+#[allow(unsafe_code)] // The four promises above are the contract an implementation makes.
+pub unsafe trait DirectMemoryAccessRegion {
     /// The region's first byte as the controller's direct memory access engine addresses it: on the
     /// `VisionFive` 2, its physical address. Behind an address translation unit or a bus offset it
     /// differs from the processor's physical address, so it does not take that name.
@@ -96,7 +125,10 @@ pub trait DirectMemoryAccessRegion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoDirectMemoryAccess {}
 
-impl DirectMemoryAccessRegion for NoDirectMemoryAccess {
+// SAFETY: the type is uninhabited, so no value exists to make a promise about, and no method can
+// be called.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for NoDirectMemoryAccess {
     fn direct_memory_access_bus_address(&self) -> u64 {
         match *self {}
     }

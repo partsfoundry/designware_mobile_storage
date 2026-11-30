@@ -3,6 +3,15 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- Breaking: `internal_direct_memory_access::DirectMemoryAccessRegion` is an `unsafe trait`, ruled
+  2026-11-30. An implementation promises, for as long as the value lives, that the bus address is
+  where the controller sees the region's first byte, that the memory is valid for the region's
+  length, that nothing else reaches the memory, and that it stays mapped. Its shape is unchanged;
+  an implementer writes `unsafe impl` with a `SAFETY` comment. The crate denies `unsafe_code`
+  everywhere else.
+
 ## 0.1.0-pre.4
 
 - Breaking: `sd::Card` and `host_controller::Identity` keep their fields to the crate and give

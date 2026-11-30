@@ -60,7 +60,11 @@ impl Memory {
     }
 }
 
-impl DirectMemoryAccessRegion for Memory {
+// SAFETY: the memory is a `Vec` behind a mutex, and the bus address is a number no hardware sees.
+// The only other reader and writer is the simulated controller, which plays the device in safe
+// Rust, so a broken promise here gives the tests wrong data, never undefined behavior.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Memory {
     fn direct_memory_access_bus_address(&self) -> u64 {
         self.bus().base
     }
