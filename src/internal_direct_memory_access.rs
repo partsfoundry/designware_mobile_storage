@@ -252,29 +252,40 @@ impl core::error::Error for Refusal {}
 /// Dropping the engine releases the region only if the IDMAC is known to be stopped. If a
 /// transfer's stop did not clear, or a transfer panicked while the IDMAC was armed, the region is
 /// leaked (`core::mem::forget`) rather than released under a controller that may still write it.
-/// [`HostController::into_registers`] stops the IDMAC again first. The driver trusts that its register window is this
-/// controller's: a caller that writes the descriptor list address through
-/// [`HostController::registers_mut`] can undo that.
+/// [`HostController::into_registers`] stops the IDMAC again first.
+///
+/// The driver trusts that its register window is this controller's: a caller that writes the
+/// descriptor list address through [`HostController::registers_mut`] can undo that.
 #[doc(alias = "idmac")]
 pub struct InternalDirectMemoryAccess<D> {
     /// Always `Some` while the engine lives: [`Drop`] takes it, to release or leak it.
-    region: Option<D>,
-    region_direct_memory_access_bus_address: u32,
+    held: Option<Held<D>>,
     capacity: u32,
     /// The IDMAC may be armed on this region: set before a transfer arms it, cleared only once
     /// stopping it has cleared. While set, dropping the engine leaks the region.
     controller_may_reach_region: bool,
 }
 
+/// The region with its bus address. The address rides inside the `Option` with the region so
+/// that `Option<Held<NoDirectMemoryAccess>>` is never a zero-sized `Option` of an empty type, which
+/// Kani 0.68 cannot compile.
+struct Held<D> {
+    region: D,
+    direct_memory_access_bus_address: u32,
+}
+
 /// Where the region sits on the bus and how much one transfer moves. The region itself is left
 /// out: its bytes are the caller's, and the region need not implement `Debug`.
 impl<D> core::fmt::Debug for InternalDirectMemoryAccess<D> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("InternalDirectMemoryAccess")
-            .field(
+        let mut fields = f.debug_struct("InternalDirectMemoryAccess");
+        if let Some(held) = &self.held {
+            fields.field(
                 "region_direct_memory_access_bus_address",
-                &self.region_direct_memory_access_bus_address,
-            )
+                &held.direct_memory_access_bus_address,
+            );
+        }
+        fields
             .field("capacity_bytes", &self.capacity)
             .finish_non_exhaustive()
     }
@@ -285,10 +296,10 @@ impl<D> core::fmt::Debug for InternalDirectMemoryAccess<D> {
 /// write it.
 impl<D> Drop for InternalDirectMemoryAccess<D> {
     fn drop(&mut self) {
-        if let Some(region) = self.region.take()
+        if let Some(held) = self.held.take()
             && self.controller_may_reach_region
         {
-            core::mem::forget(region);
+            core::mem::forget(held);
         }
     }
 }
@@ -327,8 +338,10 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
             return Err(Refusal::AboveFourGibibytes(base));
         }
         Ok(InternalDirectMemoryAccess {
-            region: Some(region),
-            region_direct_memory_access_bus_address,
+            held: Some(Held {
+                region,
+                direct_memory_access_bus_address: region_direct_memory_access_bus_address,
+            }),
             capacity: bytes - PAGE_BYTES,
             controller_may_reach_region: false,
         })
@@ -340,20 +353,30 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
         self.capacity
     }
 
-    /// The region, to read from.
-    pub(crate) fn region(&self) -> &D {
-        let Some(region) = &self.region else {
+    /// The region and its bus address.
+    fn held(&self) -> &Held<D> {
+        let Some(held) = &self.held else {
             unreachable!("taken only by drop, which consumes the engine");
         };
-        region
+        held
+    }
+
+    /// The region, to read from.
+    pub(crate) fn region(&self) -> &D {
+        &self.held().region
     }
 
     /// The region, to write to.
     pub(crate) fn region_mut(&mut self) -> &mut D {
-        let Some(region) = &mut self.region else {
+        let Some(held) = &mut self.held else {
             unreachable!("taken only by drop, which consumes the engine");
         };
-        region
+        &mut held.region
+    }
+
+    /// Where the IDMAC sees the region's first byte.
+    fn region_direct_memory_access_bus_address(&self) -> u32 {
+        self.held().direct_memory_access_bus_address
     }
 
     /// Whether the IDMAC may still reach the region: a transfer armed it and stopping it did not
@@ -373,7 +396,7 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
         let count = descriptors_for(bytes);
         for i in 0..count {
             let d = descriptor(
-                self.region_direct_memory_access_bus_address,
+                self.region_direct_memory_access_bus_address(),
                 i,
                 count,
                 bytes,
@@ -482,7 +505,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         let result = self
             .issue(
                 command,
-                Some(engine.region_direct_memory_access_bus_address),
+                Some(engine.region_direct_memory_access_bus_address()),
             )
             .and_then(|response| {
                 self.internal_direct_memory_access_wait(engine, command, count)
