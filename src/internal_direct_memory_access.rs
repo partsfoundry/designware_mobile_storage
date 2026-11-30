@@ -245,14 +245,25 @@ impl core::error::Error for Refusal {}
 /// reads its bus address once, and stays inside the [`HostController`] for the controller's life;
 /// no driver call hands the region back or replaces it. Every transfer clears the IDMAC's enables
 /// and resets it before it returns, and reports a reset that does not clear, so between calls no
-/// engine is armed on a chain in the region. The driver trusts that its register window is this
+/// engine is armed on a chain in the region.
+///
+/// # Dropping and leaking
+///
+/// Dropping the engine releases the region only if the IDMAC is known to be stopped. If a
+/// transfer's stop did not clear, or a transfer panicked while the IDMAC was armed, the region is
+/// leaked (`core::mem::forget`) rather than released under a controller that may still write it.
+/// [`HostController::into_registers`] stops the IDMAC again first. The driver trusts that its register window is this
 /// controller's: a caller that writes the descriptor list address through
 /// [`HostController::registers_mut`] can undo that.
 #[doc(alias = "idmac")]
 pub struct InternalDirectMemoryAccess<D> {
-    region: D,
+    /// Always `Some` while the engine lives: [`Drop`] takes it, to release or leak it.
+    region: Option<D>,
     region_direct_memory_access_bus_address: u32,
     capacity: u32,
+    /// The IDMAC may be armed on this region: set before a transfer arms it, cleared only once
+    /// stopping it has cleared. While set, dropping the engine leaks the region.
+    controller_may_reach_region: bool,
 }
 
 /// Where the region sits on the bus and how much one transfer moves. The region itself is left
@@ -266,6 +277,19 @@ impl<D> core::fmt::Debug for InternalDirectMemoryAccess<D> {
             )
             .field("capacity_bytes", &self.capacity)
             .finish_non_exhaustive()
+    }
+}
+
+/// Release the region, unless the IDMAC may still reach it: then the region is leaked
+/// (`core::mem::forget`), never handed back to be freed or reused under a controller that may still
+/// write it.
+impl<D> Drop for InternalDirectMemoryAccess<D> {
+    fn drop(&mut self) {
+        if let Some(region) = self.region.take()
+            && self.controller_may_reach_region
+        {
+            core::mem::forget(region);
+        }
     }
 }
 
@@ -303,9 +327,10 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
             return Err(Refusal::AboveFourGibibytes(base));
         }
         Ok(InternalDirectMemoryAccess {
-            region,
+            region: Some(region),
             region_direct_memory_access_bus_address,
             capacity: bytes - PAGE_BYTES,
+            controller_may_reach_region: false,
         })
     }
 
@@ -315,9 +340,32 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
         self.capacity
     }
 
-    /// The region, for a caller that wants to inspect it.
-    pub(crate) fn region(&mut self) -> &mut D {
-        &mut self.region
+    /// The region, to read from.
+    pub(crate) fn region(&self) -> &D {
+        let Some(region) = &self.region else {
+            unreachable!("taken only by drop, which consumes the engine");
+        };
+        region
+    }
+
+    /// The region, to write to.
+    pub(crate) fn region_mut(&mut self) -> &mut D {
+        let Some(region) = &mut self.region else {
+            unreachable!("taken only by drop, which consumes the engine");
+        };
+        region
+    }
+
+    /// Whether the IDMAC may still reach the region: a transfer armed it and stopping it did not
+    /// clear. Dropping the engine then leaks the region.
+    #[must_use]
+    pub(crate) fn controller_may_reach_region(&self) -> bool {
+        self.controller_may_reach_region
+    }
+
+    /// Record that stopping the IDMAC cleared, so the region is released when the engine is.
+    pub(crate) fn mark_stopped(&mut self) {
+        self.controller_may_reach_region = false;
     }
 
     /// Write the chain for `bytes`, every descriptor the IDMAC's, and nothing past its last.
@@ -331,7 +379,7 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
                 bytes,
             );
             for (w, word) in d.iter().enumerate() {
-                self.region
+                self.region_mut()
                     .write_u32(i * DESCRIPTOR_BYTES + 4 * w as u32, *word);
             }
         }
@@ -341,7 +389,7 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
     fn owned(&self, count: u32) -> u32 {
         (0..count)
             .filter(|i| {
-                self.region.read_u32(i * DESCRIPTOR_BYTES) & DESCRIPTOR_OWNED_BY_CONTROLLER != 0
+                self.region().read_u32(i * DESCRIPTOR_BYTES) & DESCRIPTOR_OWNED_BY_CONTROLLER != 0
             })
             .count() as u32
     }
@@ -350,10 +398,10 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
     fn owed(&self, count: u32) -> u32 {
         (0..count)
             .filter(|i| {
-                self.region.read_u32(i * DESCRIPTOR_BYTES) & DESCRIPTOR_OWNED_BY_CONTROLLER != 0
+                self.region().read_u32(i * DESCRIPTOR_BYTES) & DESCRIPTOR_OWNED_BY_CONTROLLER != 0
             })
             .map(|i| {
-                self.region.read_u32(i * DESCRIPTOR_BYTES + 4) & DESCRIPTOR_BUFFER_1_BYTES_MASK
+                self.region().read_u32(i * DESCRIPTOR_BYTES + 4) & DESCRIPTOR_BUFFER_1_BYTES_MASK
             })
             .sum()
     }
@@ -429,7 +477,8 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ) -> Result<[u32; 4], Error> {
         let count = descriptors_for(bytes);
         engine.write_chain(bytes);
-        engine.region.barrier();
+        engine.region_mut().barrier();
+        engine.controller_may_reach_region = true;
         let result = self
             .issue(
                 command,
@@ -440,9 +489,10 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
                     .map(|()| response)
             });
         let stopped = self.internal_direct_memory_access_stop();
+        engine.controller_may_reach_region = stopped.is_err();
         let response = result?;
         stopped?;
-        engine.region.barrier();
+        engine.region_mut().barrier();
         Ok(response)
     }
 
@@ -569,7 +619,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     /// [`HostController::internal_direct_memory_access_start`] writes it: none of its other bits is the
     /// firmware's to keep. A reset that does not clear is reported with the `CONTROL_REGISTER` word if that is
     /// the one held, else the `BUS_MODE_REGISTER` word.
-    fn internal_direct_memory_access_stop(&mut self) -> Result<(), Error> {
+    pub(crate) fn internal_direct_memory_access_stop(&mut self) -> Result<(), Error> {
         self.registers.write(
             registers::BUS_MODE_REGISTER,
             registers::BUS_MODE_SOFTWARE_RESET,
@@ -1175,6 +1225,62 @@ mod tests {
             }
             assert_eq!(h.registers_mut().commands.iter().any(|c| c.0 == 17), sent);
         }
+    }
+
+    /// A region the IDMAC may still reach is never released. A stop that does not clear leaves
+    /// the engine holding its region; giving the window back stops the IDMAC again and releases
+    /// the region only if that clears, and dropping the controller leaks it. Handles on the
+    /// simulated memory count the region: the test's, the simulator's until the window is
+    /// dropped, and the driver's until its region is released.
+    #[test]
+    fn a_region_the_controller_may_still_reach_is_leaked_and_never_released() {
+        type Ending = fn(HostController<SimulatedHostController, Memory>);
+        let endings: [(bool, Ending, usize); 4] = [
+            // The stop clears on the second try, so the region is released.
+            (true, |h| drop(h.into_registers()), 1),
+            // The stop never clears: the window comes back and the region is leaked.
+            (false, |h| drop(h.into_registers()), 2),
+            // Dropping the controller does not stop it again and leaks the region.
+            (true, drop, 2),
+            (false, drop, 2),
+        ];
+        for (clears_later, end, handles) in endings {
+            let (h, card, memory) = polled(2);
+            let mut h = with_internal_direct_memory_access(h, &memory);
+            h.registers_mut().control_resets_cleared = Some(1);
+            let mut block = [0u8; 512];
+            assert!(matches!(
+                sd::read_blocks(&mut h, &card, 7, block.as_chunks_mut().0),
+                Err(BlockTransferError::Host(Error::ResetStuck(_)))
+            ));
+            assert_eq!(memory.handles(), 3);
+            if clears_later {
+                h.registers_mut().control_resets_cleared = None;
+            }
+            end(h);
+            assert_eq!(memory.handles(), handles, "clears later: {clears_later}");
+        }
+    }
+
+    /// After a transfer whose stop cleared, the region is released with the controller, and
+    /// giving the window back does not stop the IDMAC a second time.
+    #[test]
+    fn a_stopped_region_is_released_with_the_controller() {
+        let (h, card, memory) = polled(2);
+        let mut h = with_internal_direct_memory_access(h, &memory);
+        let mut block = [0u8; 512];
+        sd::read_blocks(&mut h, &card, 7, block.as_chunks_mut().0).unwrap();
+        // The IDMAC is stopped already, so giving the window back writes no register.
+        let writes = h.registers_mut().writes.len();
+        let window = h.into_registers();
+        assert_eq!(window.writes.len(), writes);
+        drop(window);
+        assert_eq!(memory.handles(), 1);
+        let (h, card, memory) = polled(2);
+        let mut h = with_internal_direct_memory_access(h, &memory);
+        sd::read_blocks(&mut h, &card, 7, block.as_chunks_mut().0).unwrap();
+        drop(h);
+        assert_eq!(memory.handles(), 1);
     }
 
     /// The same blocks read through the IDMAC and by polling are the same bytes, a read of a long

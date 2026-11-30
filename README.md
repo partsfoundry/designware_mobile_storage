@@ -272,7 +272,9 @@ with nothing in Rust checking. The implementation makes four promises, for as lo
 lives. The bus address it reports is where the controller sees the region's first byte. The
 memory is valid for the region's length. Nothing else reaches the memory: no other mapping, no
 other owner, no other device. And it stays mapped. The driver takes the region by value and keeps
-it for the controller's life, and every transfer stops the IDMAC before it returns.
+it for the controller's life, and every transfer stops the IDMAC before it returns. If a stop
+does not clear, the driver leaks the region when you drop the controller or take its window
+back, and never releases it under a controller that may still write it.
 
 ## BUGS
 

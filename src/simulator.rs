@@ -58,6 +58,13 @@ impl Memory {
     pub(crate) fn bus(&self) -> MutexGuard<'_, Bus> {
         self.0.lock().unwrap()
     }
+
+    /// How many handles on this memory are alive: the controller's, the test's, and the
+    /// driver's region if it has not been released.
+    #[must_use]
+    pub(crate) fn handles(&self) -> usize {
+        Arc::strong_count(&self.0)
+    }
 }
 
 // SAFETY: the memory is a `Vec` behind a mutex, and the bus address is a number no hardware sees.

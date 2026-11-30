@@ -470,8 +470,28 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         &mut self.registers
     }
 
-    /// Give the window back.
-    pub fn into_registers(self) -> R {
+    /// **Give the window back.**
+    ///
+    /// # Dropping and leaking
+    ///
+    /// If the last transfer could not stop the IDMAC (it reported [`Error::ResetStuck`]), this
+    /// stops it again first. If that clears, the region is released with the controller. If it
+    /// does not, the region is leaked (`core::mem::forget`) rather than released under a
+    /// controller that may still write it, and the window still comes back. Dropping the
+    /// controller does the same without the second stop: a region the IDMAC may still reach is
+    /// leaked. Leaking the controller itself leaks the region with it, which is sound for the same
+    /// reason: the memory is never handed back, so nothing else can be given it while the IDMAC
+    /// runs.
+    pub fn into_registers(mut self) -> R {
+        if self
+            .direct_memory_access
+            .as_ref()
+            .is_some_and(InternalDirectMemoryAccess::controller_may_reach_region)
+            && self.internal_direct_memory_access_stop().is_ok()
+            && let Some(engine) = &mut self.direct_memory_access
+        {
+            engine.mark_stopped();
+        }
         self.registers
     }
 
@@ -838,7 +858,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             if d.total_bytes() > engine.capacity() {
                 return Err(Error::BufferSize);
             }
-            engine.region().write_bytes(PAGE_BYTES, buffer);
+            engine.region_mut().write_bytes(PAGE_BYTES, buffer);
             let response =
                 host.internal_direct_memory_access_transfer(engine, command, d.total_bytes())?;
             host.wait_not_busy()?;
