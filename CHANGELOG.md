@@ -3,6 +3,19 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- Breaking: `internal_direct_memory_access::DirectMemoryAccessRegion` is an `unsafe trait`, ruled
+  2026-11-30. An implementation makes four promises for as long as the value lives. The bus
+  address is where the controller sees the region's first byte. The memory is valid for the
+  region's length. Nothing else reaches the memory. It stays mapped. Its shape is unchanged;
+  an implementer writes `unsafe impl` with a `SAFETY` comment. The crate denies `unsafe_code`
+  everywhere else.
+- The driver never releases a region the internal direct memory access controller (IDMAC) may
+  still reach. When stopping the IDMAC does not clear, dropping the controller leaks the region
+  with `core::mem::forget`. `HostController::into_registers` stops the IDMAC again first, and
+  still hands the window back.
+
 ## 0.1.0-pre.4
 
 - Breaking: `sd::Card` and `host_controller::Identity` keep their fields to the crate and give

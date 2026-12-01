@@ -149,7 +149,11 @@ impl RegisterWindowAndClock for SimulatedHostController {
 #[derive(Debug)]
 pub struct SimulatedDirectMemoryAccessRegion(simulator::Memory);
 
-impl DirectMemoryAccessRegion for SimulatedDirectMemoryAccessRegion {
+// SAFETY: it forwards to the simulator's memory, a `Vec` behind a mutex at a bus address no
+// hardware sees. The only other reader and writer is the simulated controller, which plays the
+// device in safe Rust, so a broken promise here gives a test wrong data, never undefined behavior.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for SimulatedDirectMemoryAccessRegion {
     fn direct_memory_access_bus_address(&self) -> u64 {
         self.0.direct_memory_access_bus_address()
     }

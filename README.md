@@ -44,7 +44,9 @@ fn first_sector<R: RegisterWindowAndClock>(registers: R) -> Option<[u8; 512]> {
 
 `HostController::with_internal_direct_memory_access` moves later transfers through a direct memory
 access (DMA) region you supply. The region implements
-`internal_direct_memory_access::DirectMemoryAccessRegion`. The crate reads no device tree.
+`internal_direct_memory_access::DirectMemoryAccessRegion`, an `unsafe trait`. That `unsafe impl`
+is the only `unsafe` a caller writes; every function in the crate is safe to call, and the crate
+itself has no `unsafe` block. The crate reads no device tree.
 
 The `simulator` feature lets your own tests run against the simulated controller and card that
 this crate's tests use, the way `embedded-hal-mock` stands in for `embedded-hal`. It is off by
@@ -264,6 +266,15 @@ driver polls each descriptor's own bit with `read_u32`, with no barrier in betwe
   mapping works only if `barrier` writes the region's dirty cache lines back to memory and
   invalidates them, and `read_u32` and `read_bytes` invalidate the lines they read first. The
   driver does no cache maintenance of its own.
+
+The trait is `unsafe` to implement, because the controller reads and writes the region's memory
+with nothing in Rust checking. The implementation makes four promises, for as long as the value
+lives. The bus address it reports is where the controller sees the region's first byte. The
+memory is valid for the region's length. Nothing else reaches the memory: no other mapping, no
+other owner, no other device. And it stays mapped. The driver takes the region by value and keeps
+it for the controller's life, and every transfer stops the IDMAC before it returns. If a stop
+does not clear, the driver leaks the region when you drop the controller or take its window
+back, and never releases it under a controller that may still write it.
 
 ## BUGS
 

@@ -227,7 +227,10 @@ struct AdversarialRegion {
     direct_memory_access_bus_address: u64,
 }
 
-impl DirectMemoryAccessRegion for AdversarialRegion {
+// SAFETY: no memory stands behind it and no controller reads it; every word read is the model
+// checker's choice and every write is dropped.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for AdversarialRegion {
     fn direct_memory_access_bus_address(&self) -> u64 {
         self.direct_memory_access_bus_address
     }
@@ -1204,7 +1207,10 @@ struct ClosedRegion {
     direct_memory_access_bus_address: u64,
 }
 
-impl DirectMemoryAccessRegion for ClosedRegion {
+// SAFETY: no memory stands behind it and no controller reads it; every word reads zero and every
+// write is dropped.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for ClosedRegion {
     fn direct_memory_access_bus_address(&self) -> u64 {
         self.direct_memory_access_bus_address
     }
