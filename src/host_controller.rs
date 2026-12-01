@@ -486,7 +486,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if self
             .direct_memory_access
             .as_ref()
-            .is_some_and(InternalDirectMemoryAccess::controller_may_reach_region)
+            .is_some_and(InternalDirectMemoryAccess::can_controller_reach_region)
             && self.internal_direct_memory_access_stop().is_ok()
             && let Some(engine) = &mut self.direct_memory_access
         {

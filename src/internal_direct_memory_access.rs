@@ -382,7 +382,7 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
     /// Whether the IDMAC may still reach the region: a transfer armed it and stopping it did not
     /// clear. Dropping the engine then leaks the region.
     #[must_use]
-    pub(crate) fn controller_may_reach_region(&self) -> bool {
+    pub(crate) fn can_controller_reach_region(&self) -> bool {
         self.controller_may_reach_region
     }
 
