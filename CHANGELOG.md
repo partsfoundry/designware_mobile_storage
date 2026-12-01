@@ -15,6 +15,18 @@ sentence beside it.
   still reach. When stopping the IDMAC does not clear, dropping the controller leaks the region
   with `core::mem::forget`. `HostController::into_registers` stops the IDMAC again first, and
   still hands the window back.
+- Breaking: the error types take the shape of the library's error rule, ruled 2026-12-01.
+  Positional data becomes named fields (`Error::CommandTimeout { command, status }`,
+  `InitializationError::PowerUp { operation_conditions }`), and the enums and every variant with
+  named fields are `#[non_exhaustive]`. A wrapped error beside other data is the field `source`.
+  An error that wraps another returns it from `source` and no longer prints it in its own
+  message, so a report that walks the chain prints each line once.
+- Breaking: `HostController::new` returns `NewControllerError`, which holds the width field and
+  hands the register window back through `into_inner`. `Error::QueueWidth` and
+  `HostController::new_returning_window` are gone.
+- Breaking: `internal_direct_memory_access::Refusal` becomes `NewEngineErrorKind`, and
+  `InternalDirectMemoryAccess::new` returns `NewEngineError`, which gives the kind and hands the
+  region back through `into_inner`. `Size` names its field `bytes`.
 
 ## 0.1.0-pre.4
 

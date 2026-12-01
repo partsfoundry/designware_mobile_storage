@@ -7,12 +7,14 @@ Expected to fail: `assert!(card.blocks > 0)`.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -532,9 +532,6 @@
+@@ -613,11 +613,6 @@
      maximum_bus_width: BusWidth,
  ) -> Result<(), InitializationError> {
      let card_specific_data = CardSpecificData::from_sd_register(card_specific_data_raw);
 -    if card_specific_data.blocks == 0 {
--        return Err(InitializationError::Capacity(card_specific_data.structure));
+-        return Err(InitializationError::Capacity {
+-            structure_version: card_specific_data.structure,
+-        });
 -    }
      card.blocks = card_specific_data.blocks;
      if maximum_bus_width >= BusWidth::Four {

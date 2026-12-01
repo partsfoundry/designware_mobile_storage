@@ -194,48 +194,102 @@ const _: () = assert!(
         == 0x0200_0026
 );
 
-/// Why a region was refused before anything was written.
+/// **Why [`InternalDirectMemoryAccess::new`] refused a region**, before anything was written,
+/// holding the region it was given, which [`into_inner`](Self::into_inner) hands back.
+///
+/// Its `Debug` prints the [`kind`](Self::kind) alone, never the region, so it is an error whatever
+/// the region.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewEngineError<D> {
+    kind: NewEngineErrorKind,
+    region: D,
+}
+
+impl<D> NewEngineError<D> {
+    /// Why the region was refused.
+    #[must_use]
+    pub const fn kind(&self) -> NewEngineErrorKind {
+        self.kind
+    }
+
+    /// The region, as it was passed in.
+    #[must_use]
+    pub fn into_inner(self) -> D {
+        self.region
+    }
+}
+
+impl<D> core::fmt::Debug for NewEngineError<D> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("NewEngineError")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<D> core::fmt::Display for NewEngineError<D> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.kind, f)
+    }
+}
+
+impl<D> core::error::Error for NewEngineError<D> {}
+
+/// The reasons [`NewEngineError`] gives. A later release may add a field to any variant with
+/// named fields, so a caller matches those with `{ .. }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Refusal {
-    /// `HCON` names an external DMA interface, so there is no IDMAC: the field.
+pub enum NewEngineErrorKind {
+    /// `HCON` names an external DMA interface, so there is no IDMAC.
     #[doc(alias = "idmac")]
-    NoInternalDirectMemoryAccess(u32),
+    #[non_exhaustive]
+    NoInternalDirectMemoryAccess {
+        /// `HCON`'s DMA interface field.
+        interface_field: u32,
+    },
     /// `HCON` says the IDMAC uses 64-bit addresses, whose descriptors this driver does not build.
     Addressing64,
     /// The region does not start on a page.
-    Alignment(u64),
-    /// The region is not a descriptor page and 1 to [`MAXIMUM_DESCRIPTORS`] data pages: its length.
-    Size(u32),
-    /// Part of the region lies above 4 GiB, where a 32-bit descriptor cannot point: its address.
-    AboveFourGibibytes(u64),
+    #[non_exhaustive]
+    Alignment {
+        /// The region's bus address.
+        bus_address: u64,
+    },
+    /// The region is not a descriptor page and 1 to [`MAXIMUM_DESCRIPTORS`] data pages.
+    #[non_exhaustive]
+    Size {
+        /// The region's length in bytes.
+        bytes: u32,
+    },
+    /// Part of the region lies above 4 GiB, where a 32-bit descriptor cannot point.
+    #[non_exhaustive]
+    AboveFourGibibytes {
+        /// The region's bus address.
+        bus_address: u64,
+    },
 }
 
-impl core::fmt::Display for Refusal {
+impl core::fmt::Display for NewEngineErrorKind {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::NoInternalDirectMemoryAccess(field) => {
-                write!(
-                    f,
-                    "the controller has no internal DMA controller (field {field})"
-                )
-            }
+            Self::NoInternalDirectMemoryAccess { interface_field } => write!(
+                f,
+                "the controller has no internal DMA controller (field {interface_field})"
+            ),
             Self::Addressing64 => f.write_str("64-bit descriptors are not supported"),
-            Self::Alignment(base) => write!(f, "the region at {base:#x} does not start on a page"),
-            Self::Size(length) => {
-                write!(
-                    f,
-                    "a region of {length} bytes is not a descriptor page and data pages"
-                )
+            Self::Alignment { bus_address } => {
+                write!(f, "the region at {bus_address:#x} does not start on a page")
             }
-            Self::AboveFourGibibytes(base) => {
-                write!(f, "the region at {base:#x} reaches above 4 GiB")
+            Self::Size { bytes } => write!(
+                f,
+                "a region of {bytes} bytes is not a descriptor page and data pages"
+            ),
+            Self::AboveFourGibibytes { bus_address } => {
+                write!(f, "the region at {bus_address:#x} reaches above 4 GiB")
             }
         }
     }
 }
-
-impl core::error::Error for Refusal {}
 
 /// **A region the IDMAC can use**, checked against the controller once. Only
 /// [`InternalDirectMemoryAccess::new`] makes one, so a [`HostController`] holding one has an IDMAC, 32-bit
@@ -304,39 +358,54 @@ impl<D> Drop for InternalDirectMemoryAccess<D> {
     }
 }
 
+/// The region's 32-bit bus address and its length, once the controller `id` describes and the
+/// region pass every check [`InternalDirectMemoryAccess::new`] names.
+fn admit<D: DirectMemoryAccessRegion>(
+    region: &D,
+    id: &Identity,
+) -> Result<(u32, u32), NewEngineErrorKind> {
+    let interface = registers::direct_memory_access_interface(id.hardware_configuration);
+    if interface != 0 {
+        return Err(NewEngineErrorKind::NoInternalDirectMemoryAccess {
+            interface_field: interface,
+        });
+    }
+    if registers::uses_64_bit_direct_memory_access(id.hardware_configuration) {
+        return Err(NewEngineErrorKind::Addressing64);
+    }
+    let base = region.direct_memory_access_bus_address();
+    if !base.is_multiple_of(u64::from(PAGE_BYTES)) {
+        return Err(NewEngineErrorKind::Alignment { bus_address: base });
+    }
+    let bytes = region.bytes();
+    let pages = bytes / PAGE_BYTES;
+    if !bytes.is_multiple_of(PAGE_BYTES) || pages < 2 || pages - 1 > MAXIMUM_DESCRIPTORS {
+        return Err(NewEngineErrorKind::Size { bytes });
+    }
+    let Ok(bus_address) = u32::try_from(base) else {
+        return Err(NewEngineErrorKind::AboveFourGibibytes { bus_address: base });
+    };
+    if bus_address.checked_add(bytes - 1).is_none() {
+        return Err(NewEngineErrorKind::AboveFourGibibytes { bus_address: base });
+    }
+    Ok((bus_address, bytes))
+}
+
 impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
     /// **Check `region` against the controller `id` describes.**
     ///
     /// # Errors
     ///
-    /// A [`Refusal`]: no IDMAC, 64-bit addressing, or a region that is unaligned, the wrong size,
-    /// or not wholly below 4 GiB.
-    pub fn new(region: D, id: &Identity) -> Result<InternalDirectMemoryAccess<D>, Refusal> {
-        let interface = registers::direct_memory_access_interface(id.hardware_configuration);
-        if interface != 0 {
-            return Err(Refusal::NoInternalDirectMemoryAccess(interface));
-        }
-        if registers::uses_64_bit_direct_memory_access(id.hardware_configuration) {
-            return Err(Refusal::Addressing64);
-        }
-        let base = region.direct_memory_access_bus_address();
-        if !base.is_multiple_of(u64::from(PAGE_BYTES)) {
-            return Err(Refusal::Alignment(base));
-        }
-        let bytes = region.bytes();
-        let pages = bytes / PAGE_BYTES;
-        if !bytes.is_multiple_of(PAGE_BYTES) || pages < 2 || pages - 1 > MAXIMUM_DESCRIPTORS {
-            return Err(Refusal::Size(bytes));
-        }
-        let Ok(region_direct_memory_access_bus_address) = u32::try_from(base) else {
-            return Err(Refusal::AboveFourGibibytes(base));
+    /// A [`NewEngineError`], which hands `region` back: no IDMAC, 64-bit addressing, or a region
+    /// that is unaligned, the wrong size, or not wholly below 4 GiB.
+    pub fn new(
+        region: D,
+        id: &Identity,
+    ) -> Result<InternalDirectMemoryAccess<D>, NewEngineError<D>> {
+        let (region_direct_memory_access_bus_address, bytes) = match admit(&region, id) {
+            Ok(admitted) => admitted,
+            Err(kind) => return Err(NewEngineError { kind, region }),
         };
-        if region_direct_memory_access_bus_address
-            .checked_add(bytes - 1)
-            .is_none()
-        {
-            return Err(Refusal::AboveFourGibibytes(base));
-        }
         Ok(InternalDirectMemoryAccess {
             held: Some(Held {
                 region,
@@ -534,9 +603,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::BUS_MODE_REGISTER) & registers::BUS_MODE_SOFTWARE_RESET == 0
         }) {
-            return Err(Error::ResetStuck(
-                self.registers.read(registers::BUS_MODE_REGISTER),
-            ));
+            return Err(Error::ResetStuck {
+                last_read: self.registers.read(registers::BUS_MODE_REGISTER),
+            });
         }
         self.registers.write(
             registers::QUEUE_THRESHOLD_REGISTER,
@@ -595,15 +664,18 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
                 .registers
                 .read(registers::RAW_INTERRUPT_STATUS_REGISTER);
             if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_ERROR_MASK != 0 {
-                return Err(Error::Data(command.index, raw_interrupt_status));
+                return Err(Error::Data {
+                    command: command.index,
+                    status: raw_interrupt_status,
+                });
             }
             if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_TIMEOUT_MASK != 0 {
                 let owed = engine.owed(count);
-                return Err(Error::DataTimeout(
-                    command.index,
-                    raw_interrupt_status,
-                    owed,
-                ));
+                return Err(Error::DataTimeout {
+                    command: command.index,
+                    status: raw_interrupt_status,
+                    bytes_owed: owed,
+                });
             }
             let internal_direct_memory_access_status = self
                 .registers
@@ -612,10 +684,10 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
                 & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_ERROR_MASK
                 != 0
             {
-                return Err(Error::DirectMemoryAccess(
-                    command.index,
-                    internal_direct_memory_access_status,
-                ));
+                return Err(Error::DirectMemoryAccess {
+                    command: command.index,
+                    status: internal_direct_memory_access_status,
+                });
             }
             let now_owned = engine.owned(count);
             if raw_interrupt_status & want == want && now_owned == 0 {
@@ -627,11 +699,11 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
                 start = now;
             } else if now.wrapping_sub(start) > self.deadlines.data_microseconds {
                 let owed = engine.owed(count);
-                return Err(Error::DataTimeout(
-                    command.index,
-                    raw_interrupt_status,
-                    owed,
-                ));
+                return Err(Error::DataTimeout {
+                    command: command.index,
+                    status: raw_interrupt_status,
+                    bytes_owed: owed,
+                });
             }
         }
     }
@@ -683,11 +755,11 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             & (registers::CONTROL_DIRECT_MEMORY_ACCESS_RESET | registers::CONTROL_QUEUE_RESET)
             != 0
         {
-            Err(Error::ResetStuck(control))
+            Err(Error::ResetStuck { last_read: control })
         } else {
-            Err(Error::ResetStuck(
-                self.registers.read(registers::BUS_MODE_REGISTER),
-            ))
+            Err(Error::ResetStuck {
+                last_read: self.registers.read(registers::BUS_MODE_REGISTER),
+            })
         }
     }
 }
@@ -831,29 +903,90 @@ mod tests {
         let new = |base, pages| {
             InternalDirectMemoryAccess::new(Memory::new(base, pages), &visionfive_2)
                 .map(|i| i.capacity())
+                .map_err(|e| e.kind())
         };
         assert_eq!(new(0xffff_e000, 2), Ok(PAGE_BYTES));
         assert_eq!(
             new(0xffff_f000, 2),
-            Err(Refusal::AboveFourGibibytes(0xffff_f000))
+            Err(NewEngineErrorKind::AboveFourGibibytes {
+                bus_address: 0xffff_f000
+            })
         );
         assert_eq!(
             new(0x1_0000_0000, 2),
-            Err(Refusal::AboveFourGibibytes(0x1_0000_0000))
+            Err(NewEngineErrorKind::AboveFourGibibytes {
+                bus_address: 0x1_0000_0000
+            })
         );
-        assert_eq!(new(BASE + 8, 2), Err(Refusal::Alignment(BASE + 8)));
-        assert_eq!(new(BASE, 1), Err(Refusal::Size(PAGE_BYTES)));
-        assert_eq!(new(BASE, 258), Err(Refusal::Size(258 * PAGE_BYTES)));
+        assert_eq!(
+            new(BASE + 8, 2),
+            Err(NewEngineErrorKind::Alignment {
+                bus_address: BASE + 8
+            })
+        );
+        assert_eq!(
+            new(BASE, 1),
+            Err(NewEngineErrorKind::Size { bytes: PAGE_BYTES })
+        );
+        assert_eq!(
+            new(BASE, 258),
+            Err(NewEngineErrorKind::Size {
+                bytes: 258 * PAGE_BYTES
+            })
+        );
         assert_eq!(new(BASE, 257), Ok(256 * PAGE_BYTES));
         let m = Memory::new(BASE, 2);
-        assert!(matches!(
-            InternalDirectMemoryAccess::new(m.clone(), &id(2 << 16)),
-            Err(Refusal::NoInternalDirectMemoryAccess(2))
-        ));
-        assert!(matches!(
-            InternalDirectMemoryAccess::new(m, &id(1 << 27)),
-            Err(Refusal::Addressing64)
-        ));
+        assert_eq!(
+            new_kind(m.clone(), &id(2 << 16)),
+            Some(NewEngineErrorKind::NoInternalDirectMemoryAccess { interface_field: 2 })
+        );
+        assert_eq!(
+            new_kind(m, &id(1 << 27)),
+            Some(NewEngineErrorKind::Addressing64)
+        );
+    }
+
+    fn new_kind(region: Memory, id: &Identity) -> Option<NewEngineErrorKind> {
+        InternalDirectMemoryAccess::new(region, id)
+            .err()
+            .map(|e| e.kind())
+    }
+
+    /// **A refused region comes back as it was given**, through `into_inner`, and the error prints
+    /// its reason without the region.
+    #[test]
+    fn a_refused_region_is_handed_back() {
+        let region = Memory::new(BASE + 8, 2);
+        let id = Identity {
+            version_identification: 0,
+            hardware_configuration: 0x00c4_3cc1,
+            user_identification: 0,
+            queue_threshold: 0,
+            card_detect: 0,
+            host_control: 0,
+            power_enable: 0,
+            clock_divider: 0,
+            clock_enable: 0,
+            card_type: 0,
+        };
+        let Err(error) = InternalDirectMemoryAccess::new(region.clone(), &id) else {
+            panic!("an unaligned region was taken");
+        };
+        assert_eq!(
+            std::format!("{error:?}"),
+            std::format!(
+                "NewEngineError {{ kind: Alignment {{ bus_address: {} }}, .. }}",
+                BASE + 8
+            )
+        );
+        assert_eq!(
+            std::format!("{error}"),
+            std::format!("the region at {:#x} does not start on a page", BASE + 8)
+        );
+        assert!(core::error::Error::source(&error).is_none());
+        let back = error.into_inner();
+        assert_eq!(back.direct_memory_access_bus_address(), BASE + 8);
+        assert_eq!(back.bytes(), 2 * PAGE_BYTES);
     }
 
     /// **Written one way, read the other.** A round trip through one path would pass with both
@@ -993,15 +1126,15 @@ mod tests {
         let cases: [(Inject, Expect); 3] = [
             (
                 |s| s.bus_error_at = Some(1),
-                |e| matches!(e, Error::DirectMemoryAccess(18, s) if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_FATAL_BUS_ERROR != 0),
+                |e| matches!(e, Error::DirectMemoryAccess { command: 18, status: s } if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_FATAL_BUS_ERROR != 0),
             ),
             (
                 |s| s.unowned_at = Some(1),
-                |e| matches!(e, Error::DirectMemoryAccess(18, s) if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_DESCRIPTOR_UNAVAILABLE != 0),
+                |e| matches!(e, Error::DirectMemoryAccess { command: 18, status: s } if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_DESCRIPTOR_UNAVAILABLE != 0),
             ),
             (
                 |s| s.fail_next_read_crc = true,
-                |e| matches!(e, Error::Data(18, r) if r & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0),
+                |e| matches!(e, Error::Data { command: 18, status: r } if r & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0),
             ),
         ];
         for (inject, expected) in cases {
@@ -1074,7 +1207,7 @@ mod tests {
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .expect("the deadline never fired");
             assert!(
-                matches!(r, Err(BlockTransferError::Host(Error::DataTimeout(18, _, o))) if o == owed),
+                matches!(r, Err(BlockTransferError::Host(Error::DataTimeout { command: 18, bytes_owed: o, .. })) if o == owed),
                 "stalled after {stall_after}: {r:?}"
             );
             assert_eq!(
@@ -1243,7 +1376,9 @@ mod tests {
             h.registers_mut().commands.clear();
             let mut block = [0u8; 512];
             match sd::read_blocks(&mut h, &card, 7, block.as_chunks_mut().0) {
-                Err(BlockTransferError::Host(Error::ResetStuck(w))) => assert!(word(w), "{w:#x}"),
+                Err(BlockTransferError::Host(Error::ResetStuck { last_read: w })) => {
+                    assert!(word(w), "{w:#x}");
+                }
                 other => panic!("{other:?}"),
             }
             assert_eq!(h.registers_mut().commands.iter().any(|c| c.0 == 17), sent);
@@ -1274,7 +1409,7 @@ mod tests {
             let mut block = [0u8; 512];
             assert!(matches!(
                 sd::read_blocks(&mut h, &card, 7, block.as_chunks_mut().0),
-                Err(BlockTransferError::Host(Error::ResetStuck(_)))
+                Err(BlockTransferError::Host(Error::ResetStuck { .. }))
             ));
             assert_eq!(memory.handles(), 3);
             if clears_later {

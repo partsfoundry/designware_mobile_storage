@@ -131,6 +131,10 @@ impl BusWidth {
 }
 
 /// Which step of identification failed, and how.
+///
+/// A variant that wraps the controller's [`Error`] returns it from
+/// [`source`](core::error::Error::source) and leaves it out of its message. A later release may
+/// add a field to any variant with named fields, so a caller matches those with `{ .. }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum InitializationError {
@@ -138,20 +142,50 @@ pub enum InitializationError {
     Controller(Error),
     /// `CMD0` failed.
     GoIdle(Error),
-    /// `CMD8` answered with the wrong echo: what it said.
-    InterfaceCondition(u32),
+    /// `CMD8` answered with the wrong echo.
+    #[non_exhaustive]
+    InterfaceCondition {
+        /// What the card echoed.
+        echo: u32,
+    },
     /// Neither `ACMD41` nor `CMD1` was answered: no card, or a card that is not memory.
     NoCard(Error),
-    /// The card stayed busy past the one-second power-up deadline: the last OCR.
-    PowerUp(u32),
-    /// `CMD2`, `CMD3`, `CMD9` or `CMD7` failed: the command and the error.
-    Identify(u8, Error),
-    /// The CSD decoded to no capacity: its structure field.
-    Capacity(u32),
-    /// Bus width, block length or `EXT_CSD` failed: the command and the error.
-    Configure(u8, Error),
-    /// A command's R1 status reported an error: the command and the status.
-    Status(u8, u32),
+    /// The card stayed busy past the one-second power-up deadline.
+    #[non_exhaustive]
+    PowerUp {
+        /// The last operation conditions register (OCR) the card reported.
+        operation_conditions: u32,
+    },
+    /// `CMD2`, `CMD3`, `CMD9` or `CMD7` failed.
+    #[non_exhaustive]
+    Identify {
+        /// The command's index.
+        command: u8,
+        /// How it failed.
+        source: Error,
+    },
+    /// The card-specific data (CSD) decoded to no capacity.
+    #[non_exhaustive]
+    Capacity {
+        /// The CSD's structure version field, `CSD_STRUCTURE`.
+        structure_version: u32,
+    },
+    /// Bus width, block length or `EXT_CSD` failed.
+    #[non_exhaustive]
+    Configure {
+        /// The command's index.
+        command: u8,
+        /// How it failed.
+        source: Error,
+    },
+    /// A command's R1 status reported an error.
+    #[non_exhaustive]
+    Status {
+        /// The command's index.
+        command: u8,
+        /// The card status the R1 response carried.
+        status: u32,
+    },
     /// The controller did not take the change to the transfer clock.
     TransferClock(Error),
 }
@@ -159,28 +193,50 @@ pub enum InitializationError {
 impl core::fmt::Display for InitializationError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Controller(e) => write!(f, "the controller would not start: {e}"),
-            Self::GoIdle(e) => write!(f, "CMD0 failed: {e}"),
-            Self::InterfaceCondition(echo) => write!(f, "CMD8 echoed {echo:#x}"),
-            Self::NoCard(e) => write!(f, "no memory card answered: {e}"),
-            Self::PowerUp(ocr) => write!(f, "the card stayed busy at power up (OCR {ocr:#x})"),
-            Self::Identify(index, e) => write!(f, "CMD{index} failed during identification: {e}"),
-            Self::Capacity(structure) => {
-                write!(
-                    f,
-                    "the card specific data gives no capacity (structure {structure})"
-                )
+            Self::Controller(_) => f.write_str("the controller would not start"),
+            Self::GoIdle(_) => f.write_str("CMD0 failed"),
+            Self::InterfaceCondition { echo } => write!(f, "CMD8 echoed {echo:#x}"),
+            Self::NoCard(_) => f.write_str("no memory card answered"),
+            Self::PowerUp {
+                operation_conditions,
+            } => write!(
+                f,
+                "the card stayed busy at power up (OCR {operation_conditions:#x})"
+            ),
+            Self::Identify { command, .. } => {
+                write!(f, "CMD{command} failed during identification")
             }
-            Self::Configure(index, e) => write!(f, "CMD{index} failed during configuration: {e}"),
-            Self::Status(index, status) => {
-                write!(f, "CMD{index} reported a card error (status {status:#x})")
+            Self::Capacity { structure_version } => write!(
+                f,
+                "the card specific data gives no capacity (structure {structure_version})"
+            ),
+            Self::Configure { command, .. } => {
+                write!(f, "CMD{command} failed during configuration")
             }
-            Self::TransferClock(e) => write!(f, "the transfer clock would not start: {e}"),
+            Self::Status { command, status } => {
+                write!(f, "CMD{command} reported a card error (status {status:#x})")
+            }
+            Self::TransferClock(_) => f.write_str("the transfer clock would not start"),
         }
     }
 }
 
-impl core::error::Error for InitializationError {}
+impl core::error::Error for InitializationError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Controller(source)
+            | Self::GoIdle(source)
+            | Self::NoCard(source)
+            | Self::Identify { source, .. }
+            | Self::Configure { source, .. }
+            | Self::TransferClock(source) => Some(source),
+            Self::InterfaceCondition { .. }
+            | Self::PowerUp { .. }
+            | Self::Capacity { .. }
+            | Self::Status { .. } => None,
+        }
+    }
+}
 
 /// A card that is selected and in the transfer state.
 ///
@@ -304,7 +360,10 @@ impl Card {
 
 fn r1_ok(index: u8, r1: u32) -> Result<(), InitializationError> {
     if r1 & R1_ERROR_MASK != 0 {
-        Err(InitializationError::Status(index, r1))
+        Err(InitializationError::Status {
+            command: index,
+            status: r1,
+        })
     } else {
         Ok(())
     }
@@ -357,9 +416,10 @@ pub fn identify<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         configure_sd(host, &mut card, &card_specific_data_raw, maximum_bus_width)?;
     }
     if card.blocks == 0 {
-        return Err(InitializationError::Capacity(
-            CardSpecificData::from_sd_register(&card_specific_data_raw).structure,
-        ));
+        return Err(InitializationError::Capacity {
+            structure_version: CardSpecificData::from_sd_register(&card_specific_data_raw)
+                .structure,
+        });
     }
     Ok(card)
 }
@@ -387,13 +447,13 @@ pub(crate) fn go_idle_and_check_interface<
         Response::R7,
     )) {
         Ok(r) if r[0] & 0xfff == INTERFACE_CONDITION_ARGUMENT => true,
-        Ok(r) => return Err(InitializationError::InterfaceCondition(r[0])),
-        Err(Error::NoResponse(_)) => false,
+        Ok(r) => return Err(InitializationError::InterfaceCondition { echo: r[0] }),
+        Err(Error::NoResponse { .. }) => false,
         Err(e) => {
-            return Err(InitializationError::Identify(
-                command::SEND_INTERFACE_CONDITION,
-                e,
-            ));
+            return Err(InitializationError::Identify {
+                command: command::SEND_INTERFACE_CONDITION,
+                source: e,
+            });
         }
     };
     Ok(is_version_2_or_later)
@@ -440,7 +500,10 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
             0,
             Response::R2,
         ))
-        .map_err(|e| InitializationError::Identify(command::ALL_SEND_CARD_IDENTIFICATION, e))?;
+        .map_err(|e| InitializationError::Identify {
+            command: command::ALL_SEND_CARD_IDENTIFICATION,
+            source: e,
+        })?;
 
     let relative_card_address = if kind == CardKind::MultimediaCard {
         let r1 = host
@@ -449,7 +512,10 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
                 u32::from(MULTIMEDIA_CARD_RELATIVE_CARD_ADDRESS) << 16,
                 Response::R1,
             ))
-            .map_err(|e| InitializationError::Identify(command::SEND_RELATIVE_ADDRESS, e))?;
+            .map_err(|e| InitializationError::Identify {
+                command: command::SEND_RELATIVE_ADDRESS,
+                source: e,
+            })?;
         r1_ok(command::SEND_RELATIVE_ADDRESS, r1[0])?;
         MULTIMEDIA_CARD_RELATIVE_CARD_ADDRESS
     } else {
@@ -459,7 +525,10 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
                 0,
                 Response::R6,
             ))
-            .map_err(|e| InitializationError::Identify(command::SEND_RELATIVE_ADDRESS, e))?;
+            .map_err(|e| InitializationError::Identify {
+                command: command::SEND_RELATIVE_ADDRESS,
+                source: e,
+            })?;
         (r6[0] >> 16) as u16
     };
 
@@ -469,7 +538,10 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
             u32::from(relative_card_address) << 16,
             Response::R2,
         ))
-        .map_err(|e| InitializationError::Identify(command::SEND_CARD_SPECIFIC_DATA, e))?;
+        .map_err(|e| InitializationError::Identify {
+            command: command::SEND_CARD_SPECIFIC_DATA,
+            source: e,
+        })?;
 
     let r1 = host
         .send_command(&Command::new(
@@ -477,10 +549,16 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
             u32::from(relative_card_address) << 16,
             Response::R1b,
         ))
-        .map_err(|e| InitializationError::Identify(command::SELECT_CARD, e))?;
+        .map_err(|e| InitializationError::Identify {
+            command: command::SELECT_CARD,
+            source: e,
+        })?;
     r1_ok(command::SELECT_CARD, r1[0])?;
     host.wait_not_busy()
-        .map_err(|e| InitializationError::Identify(command::SELECT_CARD, e))?;
+        .map_err(|e| InitializationError::Identify {
+            command: command::SELECT_CARD,
+            source: e,
+        })?;
     Ok((
         card_identification_raw,
         relative_card_address,
@@ -513,7 +591,10 @@ pub(crate) fn configure_multimedia_card<R: RegisterWindowAndClock, D: DirectMemo
     );
     let r1 = host
         .read_data(&command, &mut extended_card_specific_data)
-        .map_err(|e| InitializationError::Configure(command::SEND_INTERFACE_CONDITION, e))?;
+        .map_err(|e| InitializationError::Configure {
+            command: command::SEND_INTERFACE_CONDITION,
+            source: e,
+        })?;
     r1_ok(command::SEND_INTERFACE_CONDITION, r1[0])?;
     // Above 2 GB the CSD's size is a placeholder; EXT_CSD's count is the truth.
     let sectors = card::extended_card_specific_data_sectors(&extended_card_specific_data);
@@ -533,14 +614,19 @@ pub(crate) fn configure_sd<R: RegisterWindowAndClock, D: DirectMemoryAccessRegio
 ) -> Result<(), InitializationError> {
     let card_specific_data = CardSpecificData::from_sd_register(card_specific_data_raw);
     if card_specific_data.blocks == 0 {
-        return Err(InitializationError::Capacity(card_specific_data.structure));
+        return Err(InitializationError::Capacity {
+            structure_version: card_specific_data.structure,
+        });
     }
     card.blocks = card_specific_data.blocks;
     if maximum_bus_width >= BusWidth::Four {
         application_command(host, card)?;
         let r1 = host
             .send_command(&Command::new(command::SET_BUS_WIDTH, 2, Response::R1))
-            .map_err(|e| InitializationError::Configure(command::SET_BUS_WIDTH, e))?;
+            .map_err(|e| InitializationError::Configure {
+                command: command::SET_BUS_WIDTH,
+                source: e,
+            })?;
         r1_ok(command::SET_BUS_WIDTH, r1[0])?;
         host.set_bus_width(4);
         card.bus_width = BusWidth::Four;
@@ -551,7 +637,10 @@ pub(crate) fn configure_sd<R: RegisterWindowAndClock, D: DirectMemoryAccessRegio
             BLOCK_BYTES as u32,
             Response::R1,
         ))
-        .map_err(|e| InitializationError::Configure(command::SET_BLOCK_LENGTH, e))?;
+        .map_err(|e| InitializationError::Configure {
+            command: command::SET_BLOCK_LENGTH,
+            source: e,
+        })?;
     r1_ok(command::SET_BLOCK_LENGTH, r1[0])?;
     card.clock_hertz = host
         .set_clock(TRANSFER_HERTZ)
@@ -569,7 +658,10 @@ fn application_command<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
             card.relative_card_address_argument(),
             Response::R1,
         ))
-        .map_err(|e| InitializationError::Configure(command::APPLICATION_COMMAND, e))?;
+        .map_err(|e| InitializationError::Configure {
+            command: command::APPLICATION_COMMAND,
+            source: e,
+        })?;
     r1_ok(command::APPLICATION_COMMAND, r1[0])
 }
 
@@ -599,7 +691,9 @@ fn sd_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         if host.registers_mut().now_microseconds().wrapping_sub(start)
             > POWER_UP_DEADLINE_MICROSECONDS
         {
-            return Err(InitializationError::PowerUp(operation_conditions));
+            return Err(InitializationError::PowerUp {
+                operation_conditions,
+            });
         }
     }
 }
@@ -622,12 +716,17 @@ fn multimedia_card_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegi
         if host.registers_mut().now_microseconds().wrapping_sub(start)
             > POWER_UP_DEADLINE_MICROSECONDS
         {
-            return Err(InitializationError::PowerUp(operation_conditions));
+            return Err(InitializationError::PowerUp {
+                operation_conditions,
+            });
         }
     }
 }
 
 /// Why a block transfer was refused or failed.
+///
+/// [`Host`](Self::Host) returns the controller's [`Error`] from
+/// [`source`](core::error::Error::source) and leaves it out of its message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BlockTransferError {
@@ -637,7 +736,11 @@ pub enum BlockTransferError {
     /// The controller or the card failed.
     Host(Error),
     /// The card's R1 status reported an error.
-    Status(u32),
+    #[non_exhaustive]
+    Status {
+        /// The card status the R1 response carried.
+        status: u32,
+    },
 }
 
 impl core::fmt::Display for BlockTransferError {
@@ -646,13 +749,22 @@ impl core::fmt::Display for BlockTransferError {
             Self::Range => f.write_str(
                 "the buffer holds no block, or the block range runs past what the card can address",
             ),
-            Self::Host(e) => write!(f, "the transfer failed: {e}"),
-            Self::Status(status) => write!(f, "the card reported an error (status {status:#x})"),
+            Self::Host(_) => f.write_str("the transfer failed"),
+            Self::Status { status } => {
+                write!(f, "the card reported an error (status {status:#x})")
+            }
         }
     }
 }
 
-impl core::error::Error for BlockTransferError {}
+impl core::error::Error for BlockTransferError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Host(source) => Some(source),
+            Self::Range | Self::Status { .. } => None,
+        }
+    }
+}
 
 /// **Can `count` blocks from `logical_block_address` be addressed on `card`?** Inside the card, and
 /// (on a byte-addressed card) inside the four gigabytes a 32-bit byte address reaches.
@@ -762,7 +874,7 @@ pub fn read_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         )
         .map_err(BlockTransferError::Host)?;
     if r1[0] & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status(r1[0]));
+        return Err(BlockTransferError::Status { status: r1[0] });
     }
     Ok(())
 }
@@ -784,7 +896,7 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         .write_data(&data_command(argument, blocks, true), buffer.as_flattened())
         .map_err(BlockTransferError::Host)?;
     if r1[0] & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status(r1[0]));
+        return Err(BlockTransferError::Status { status: r1[0] });
     }
     // The card has the data; ask whether it took it (a write error is reported in the status
     // after the transfer, not in the R1 that started it).
@@ -796,7 +908,7 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         ))
         .map_err(BlockTransferError::Host)?[0];
     if status & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status(status));
+        return Err(BlockTransferError::Status { status });
     }
     Ok(())
 }

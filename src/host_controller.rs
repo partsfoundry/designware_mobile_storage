@@ -75,71 +75,167 @@ pub trait RegisterWindowAndClock {
 }
 
 /// What went wrong, with enough to say where.
+///
+/// Each variant with fields names them, and a later release may add a field to any of them, so a
+/// caller matches with `{ .. }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// `HCON` names a FIFO width this driver does not move: the raw width field.
-    #[doc(alias = "fifo")]
-    QueueWidth(u32),
-    /// A reset bit in `CONTROL_REGISTER` or `BUS_MODE_REGISTER` did not clear: the word last read.
-    ResetStuck(u32),
+    /// A reset bit in `CONTROL_REGISTER` or `BUS_MODE_REGISTER` did not clear.
+    #[non_exhaustive]
+    ResetStuck {
+        /// The register word last read, with the reset bit still set.
+        last_read: u32,
+    },
     /// The controller did not take a clock update (the start bit stayed set).
     ClockUpdate,
-    /// The controller did not take a command: its index.
-    CommandNotTaken(u8),
-    /// No command-done within the deadline: the index and `RINTSTS`.
-    CommandTimeout(u8, u32),
-    /// No card answered (`RTO`): the index.
-    NoResponse(u8),
-    /// The response failed its CRC or was malformed: the index and `RINTSTS`.
-    BadResponse(u8, u32),
-    /// The data phase failed: the index and `RINTSTS`.
-    Data(u8, u32),
-    /// The data phase did not finish: the index, `RINTSTS`, and the bytes still owed.
-    DataTimeout(u8, u32, u32),
+    /// The controller did not take a command.
+    #[non_exhaustive]
+    CommandNotTaken {
+        /// The command's index.
+        command: u8,
+    },
+    /// No command-done within the deadline.
+    #[non_exhaustive]
+    CommandTimeout {
+        /// The command's index.
+        command: u8,
+        /// `RINTSTS`, the raw interrupt status.
+        status: u32,
+    },
+    /// No card answered (`RTO`).
+    #[non_exhaustive]
+    NoResponse {
+        /// The command's index.
+        command: u8,
+    },
+    /// The response failed its CRC or was malformed.
+    #[non_exhaustive]
+    BadResponse {
+        /// The command's index.
+        command: u8,
+        /// `RINTSTS`, the raw interrupt status.
+        status: u32,
+    },
+    /// The data phase failed.
+    #[non_exhaustive]
+    Data {
+        /// The command's index.
+        command: u8,
+        /// `RINTSTS`, the raw interrupt status.
+        status: u32,
+    },
+    /// The data phase did not finish.
+    #[non_exhaustive]
+    DataTimeout {
+        /// The command's index.
+        command: u8,
+        /// `RINTSTS`, the raw interrupt status.
+        status: u32,
+        /// The bytes the data phase still owed.
+        bytes_owed: u32,
+    },
     /// The buffer is not the size the command's data phase says.
     BufferSize,
     /// The card held `DAT0` busy past the deadline.
     Busy,
-    /// The IDMAC stopped on a bus error or a descriptor it did not own: the index and `IDSTS`.
-    DirectMemoryAccess(u8, u32),
+    /// The IDMAC stopped on a bus error or a descriptor it did not own.
+    #[non_exhaustive]
+    DirectMemoryAccess {
+        /// The command's index.
+        command: u8,
+        /// `IDSTS`, the IDMAC's status.
+        status: u32,
+    },
 }
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::QueueWidth(width) => write!(f, "unsupported FIFO width field {width}"),
-            Self::ResetStuck(word) => write!(f, "a reset bit did not clear (read {word:#x})"),
+            Self::ResetStuck { last_read } => {
+                write!(f, "a reset bit did not clear (read {last_read:#x})")
+            }
             Self::ClockUpdate => f.write_str("the controller did not take a clock update"),
-            Self::CommandNotTaken(index) => write!(f, "command {index} was not taken"),
-            Self::CommandTimeout(index, status) => {
-                write!(f, "command {index} timed out (status {status:#x})")
+            Self::CommandNotTaken { command } => write!(f, "command {command} was not taken"),
+            Self::CommandTimeout { command, status } => {
+                write!(f, "command {command} timed out (status {status:#x})")
             }
-            Self::NoResponse(index) => write!(f, "no card answered command {index}"),
-            Self::BadResponse(index, status) => {
-                write!(f, "command {index} got a bad response (status {status:#x})")
-            }
-            Self::Data(index, status) => {
+            Self::NoResponse { command } => write!(f, "no card answered command {command}"),
+            Self::BadResponse { command, status } => {
                 write!(
                     f,
-                    "the data phase of command {index} failed (status {status:#x})"
+                    "command {command} got a bad response (status {status:#x})"
                 )
             }
-            Self::DataTimeout(index, status, owed) => write!(
+            Self::Data { command, status } => {
+                write!(
+                    f,
+                    "the data phase of command {command} failed (status {status:#x})"
+                )
+            }
+            Self::DataTimeout {
+                command,
+                status,
+                bytes_owed,
+            } => write!(
                 f,
-                "the data phase of command {index} timed out (status {status:#x}, {owed} bytes owed)"
+                "the data phase of command {command} timed out (status {status:#x}, {bytes_owed} bytes owed)"
             ),
             Self::BufferSize => f.write_str("the buffer does not match the command's data phase"),
             Self::Busy => f.write_str("the card stayed busy past the deadline"),
-            Self::DirectMemoryAccess(index, status) => write!(
+            Self::DirectMemoryAccess { command, status } => write!(
                 f,
-                "the internal DMA controller stopped during command {index} (status {status:#x})"
+                "the internal DMA controller stopped during command {command} (status {status:#x})"
             ),
         }
     }
 }
 
 impl core::error::Error for Error {}
+
+/// **Why [`HostController::new`] refused a controller**, holding the register window it was
+/// given, which [`into_inner`](Self::into_inner) hands back.
+///
+/// `HCON` named a FIFO width this driver does not move: only a 32-bit FIFO is driven, so every
+/// depth the driver holds counts 32-bit words. Only the identity registers were read, which
+/// changes nothing in the controller, so a caller may try the window again.
+///
+/// Its `Debug` prints the width alone, never the window, so it is an error whatever the window.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewControllerError<R> {
+    width_field: u32,
+    registers: R,
+}
+
+impl<R> NewControllerError<R> {
+    /// The raw `HCON` FIFO width field: 0 for a 16-bit FIFO, 2 for a 64-bit one.
+    #[must_use]
+    pub const fn width_field(&self) -> u32 {
+        self.width_field
+    }
+
+    /// The register window, as it was passed in.
+    #[must_use]
+    pub fn into_inner(self) -> R {
+        self.registers
+    }
+}
+
+impl<R> core::fmt::Debug for NewControllerError<R> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("NewControllerError")
+            .field("width_field", &self.width_field)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<R> core::fmt::Display for NewControllerError<R> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "unsupported FIFO width field {}", self.width_field)
+    }
+}
+
+impl<R> core::error::Error for NewControllerError<R> {}
 
 /// The controller's identity, read before anything is written: what a board transcript prints.
 ///
@@ -382,30 +478,13 @@ impl<R: RegisterWindowAndClock> HostController<R> {
     ///
     /// # Errors
     ///
-    /// [`Error::QueueWidth`] for a 16- or 64-bit FIFO. The window is dropped with the refusal;
-    /// [`HostController::new_returning_window`] hands it back.
+    /// [`NewControllerError`] for a 16- or 64-bit FIFO, which hands `registers` back as it was
+    /// passed in.
     pub fn new(
-        registers: R,
-        base_hertz: u32,
-        queue_depth_words: Option<u32>,
-    ) -> Result<(Self, Identity), Error> {
-        Self::new_returning_window(registers, base_hertz, queue_depth_words)
-            .map_err(|(error, _)| error)
-    }
-
-    /// **Take a controller, or give the window back**: [`HostController::new`], for a caller whose
-    /// window was costly to make, or who tries another configuration on a refusal. Everything
-    /// `new` does, it does.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::QueueWidth`] for a 16- or 64-bit FIFO, with `registers` as it was passed in. Only
-    /// the identity registers were read, which changes nothing in the controller.
-    pub fn new_returning_window(
         mut registers: R,
         base_hertz: u32,
         queue_depth_words: Option<u32>,
-    ) -> Result<(Self, Identity), (Error, R)> {
+    ) -> Result<(Self, Identity), NewControllerError<R>> {
         let id = Identity {
             version_identification: registers.read(registers::VERSION_IDENTIFICATION_REGISTER),
             hardware_configuration: registers.read(registers::HARDWARE_CONFIGURATION_REGISTER),
@@ -419,10 +498,10 @@ impl<R: RegisterWindowAndClock> HostController<R> {
             card_type: registers.read(registers::CARD_TYPE_REGISTER),
         };
         if registers::queue_width_bytes(id.hardware_configuration) != Some(4) {
-            return Err((
-                Error::QueueWidth((id.hardware_configuration >> 7) & 7),
+            return Err(NewControllerError {
+                width_field: (id.hardware_configuration >> 7) & 7,
                 registers,
-            ));
+            });
         }
         let depth = match queue_depth_words {
             Some(d) if d > 0 => d,
@@ -548,9 +627,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::CONTROL_REGISTER) & registers::CONTROL_ALL_RESETS_MASK == 0
         }) {
-            return Err(Error::ResetStuck(
-                self.registers.read(registers::CONTROL_REGISTER),
-            ));
+            return Err(Error::ResetStuck {
+                last_read: self.registers.read(registers::CONTROL_REGISTER),
+            });
         }
         self.reset_internal_direct_memory_access()?;
         self.registers
@@ -592,9 +671,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::BUS_MODE_REGISTER) & registers::BUS_MODE_SOFTWARE_RESET == 0
         }) {
-            return Err(Error::ResetStuck(
-                self.registers.read(registers::BUS_MODE_REGISTER),
-            ));
+            return Err(Error::ResetStuck {
+                last_read: self.registers.read(registers::BUS_MODE_REGISTER),
+            });
         }
         let status_register =
             if registers::uses_64_bit_direct_memory_access(self.hardware_configuration) {
@@ -708,9 +787,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::CONTROL_REGISTER) & registers::CONTROL_QUEUE_RESET == 0
         }) {
-            return Err(Error::ResetStuck(
-                self.registers.read(registers::CONTROL_REGISTER),
-            ));
+            return Err(Error::ResetStuck {
+                last_read: self.registers.read(registers::CONTROL_REGISTER),
+            });
         }
         Ok(())
     }
@@ -728,24 +807,34 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::COMMAND_REGISTER) & registers::COMMAND_START == 0
         }) {
-            return Err(Error::CommandNotTaken(command.index));
+            return Err(Error::CommandNotTaken {
+                command: command.index,
+            });
         }
         let mut status = 0;
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             status = window.read(registers::RAW_INTERRUPT_STATUS_REGISTER);
             status & registers::RAW_INTERRUPT_COMMAND_DONE != 0
         }) {
-            return Err(Error::CommandTimeout(command.index, status));
+            return Err(Error::CommandTimeout {
+                command: command.index,
+                status,
+            });
         }
         if status & registers::RAW_INTERRUPT_RESPONSE_TIMEOUT != 0 {
-            return Err(Error::NoResponse(command.index));
+            return Err(Error::NoResponse {
+                command: command.index,
+            });
         }
         if status
             & (registers::RAW_INTERRUPT_RESPONSE_CRC_ERROR
                 | registers::RAW_INTERRUPT_RESPONSE_ERROR)
             != 0
         {
-            return Err(Error::BadResponse(command.index, status));
+            return Err(Error::BadResponse {
+                command: command.index,
+                status,
+            });
         }
         Ok(if command.response.is_long() {
             [
@@ -915,7 +1004,11 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         });
         data_phase_failure(index, raw_interrupt_status, owed)?;
         if !ok {
-            return Err(Error::DataTimeout(index, raw_interrupt_status, owed));
+            return Err(Error::DataTimeout {
+                command: index,
+                status: raw_interrupt_status,
+                bytes_owed: owed,
+            });
         }
         Ok((status, raw_interrupt_status))
     }
@@ -940,7 +1033,11 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         });
         data_phase_failure(command.index, raw_interrupt_status, 0)?;
         if !ok {
-            return Err(Error::DataTimeout(command.index, raw_interrupt_status, 0));
+            return Err(Error::DataTimeout {
+                command: command.index,
+                status: raw_interrupt_status,
+                bytes_owed: 0,
+            });
         }
         Ok(())
     }
@@ -960,7 +1057,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if is_multiple_block
             && matches!(
                 result,
-                Err(Error::Data(..) | Error::DataTimeout(..) | Error::DirectMemoryAccess(..))
+                Err(Error::Data { .. }
+                    | Error::DataTimeout { .. }
+                    | Error::DirectMemoryAccess { .. })
             )
             && self
                 .registers
@@ -981,9 +1080,16 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
 /// timeout and the host timeout (`DRTO`, `HTO`).
 fn data_phase_failure(index: u8, raw_interrupt_status: u32, owed: u32) -> Result<(), Error> {
     if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_ERROR_MASK != 0 {
-        Err(Error::Data(index, raw_interrupt_status))
+        Err(Error::Data {
+            command: index,
+            status: raw_interrupt_status,
+        })
     } else if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_TIMEOUT_MASK != 0 {
-        Err(Error::DataTimeout(index, raw_interrupt_status, owed))
+        Err(Error::DataTimeout {
+            command: index,
+            status: raw_interrupt_status,
+            bytes_owed: owed,
+        })
     } else {
         Ok(())
     }
@@ -1216,7 +1322,9 @@ mod tests {
         let mut h = take(simulator);
         assert_eq!(
             h.reset(),
-            Err(Error::ResetStuck(registers::CONTROL_ALL_RESETS_MASK))
+            Err(Error::ResetStuck {
+                last_read: registers::CONTROL_ALL_RESETS_MASK
+            })
         );
     }
 
@@ -1299,7 +1407,9 @@ mod tests {
         let mut h = take(simulator);
         assert_eq!(
             h.send_command(&Command::new(SEND_INTERFACE_CONDITION, 0x1aa, Response::R7)),
-            Err(Error::NoResponse(SEND_INTERFACE_CONDITION))
+            Err(Error::NoResponse {
+                command: SEND_INTERFACE_CONDITION
+            })
         );
     }
 
@@ -1311,7 +1421,7 @@ mod tests {
         h.send_command(&Command::new(0, 0, Response::None)).unwrap();
         assert!(matches!(
             h.send_command(&Command::new(SEND_INTERFACE_CONDITION, 0x1aa, Response::R7)),
-            Err(Error::BadResponse(SEND_INTERFACE_CONDITION, s)) if s & registers::RAW_INTERRUPT_RESPONSE_CRC_ERROR != 0
+            Err(Error::BadResponse { command: SEND_INTERFACE_CONDITION, status: s }) if s & registers::RAW_INTERRUPT_RESPONSE_CRC_ERROR != 0
         ));
     }
 
@@ -1356,7 +1466,7 @@ mod tests {
         h.registers_mut().reset_stuck = true;
         assert!(matches!(
             sd::read_blocks(&mut h, &card, 1, block.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::ResetStuck(_)))
+            Err(BlockTransferError::Host(Error::ResetStuck { .. }))
         ));
     }
 
@@ -1421,7 +1531,11 @@ mod tests {
         let mut block = [0u8; 512];
         assert!(matches!(
             sd::read_blocks(&mut h, &card, 1, block.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::DataTimeout(17, _, 384)))
+            Err(BlockTransferError::Host(Error::DataTimeout {
+                command: 17,
+                bytes_owed: 384,
+                ..
+            }))
         ));
         let mut h = take(SimulatedHostController::new(
             CardKind::SdHighCapacity,
@@ -1432,7 +1546,11 @@ mod tests {
         h.registers_mut().stall_after = Some(128);
         assert!(matches!(
             sd::write_blocks(&mut h, &card, 1, block.as_chunks().0),
-            Err(BlockTransferError::Host(Error::DataTimeout(24, _, 256)))
+            Err(BlockTransferError::Host(Error::DataTimeout {
+                command: 24,
+                bytes_owed: 256,
+                ..
+            }))
         ));
     }
 
@@ -1458,7 +1576,11 @@ mod tests {
         });
         assert!(matches!(
             r,
-            Err(BlockTransferError::Host(Error::DataTimeout(17, _, 384)))
+            Err(BlockTransferError::Host(Error::DataTimeout {
+                command: 17,
+                bytes_owed: 384,
+                ..
+            }))
         ));
     }
 
@@ -1536,7 +1658,11 @@ mod tests {
         let mut block = [0u8; 512];
         assert!(matches!(
             sd::read_blocks(&mut h, &card, 1, block.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::DataTimeout(17, _, 384)))
+            Err(BlockTransferError::Host(Error::DataTimeout {
+                command: 17,
+                bytes_owed: 384,
+                ..
+            }))
         ));
     }
 
@@ -1554,7 +1680,7 @@ mod tests {
         let start = h.registers_mut().now_microseconds();
         assert!(matches!(
             sd::write_blocks(&mut h, &card, 1, ([0u8; 512]).as_chunks().0),
-            Err(BlockTransferError::Host(Error::Data(24, raw_interrupt_status))) if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
+            Err(BlockTransferError::Host(Error::Data { command: 24, status: raw_interrupt_status })) if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
         ));
         assert!(h.registers_mut().now_microseconds() - start < DATA_DEADLINE_MICROSECONDS);
     }
@@ -1573,7 +1699,7 @@ mod tests {
         let mut block = [0u8; 512];
         assert!(matches!(
             sd::read_blocks(&mut h, &card, 1, block.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::Data(17, _)))
+            Err(BlockTransferError::Host(Error::Data { command: 17, .. }))
         ));
         assert!(h.registers_mut().now_microseconds() - start < DATA_DEADLINE_MICROSECONDS);
     }
@@ -1649,7 +1775,9 @@ mod tests {
         let mut h = take(simulator);
         assert_eq!(
             h.reset(),
-            Err(Error::ResetStuck(registers::BUS_MODE_SOFTWARE_RESET))
+            Err(Error::ResetStuck {
+                last_read: registers::BUS_MODE_SOFTWARE_RESET
+            })
         );
     }
 
@@ -1724,7 +1852,7 @@ mod tests {
         let mut block = [0u8; 512];
         assert!(matches!(
             sd::read_blocks(&mut h, &card, 1, block.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::DataTimeout(17, raw_interrupt_status, 512)))
+            Err(BlockTransferError::Host(Error::DataTimeout { command: 17, status: raw_interrupt_status, bytes_owed: 512 }))
                 if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_READ_TIMEOUT != 0
         ));
         assert!(h.registers_mut().now_microseconds() - start < DATA_DEADLINE_MICROSECONDS);
@@ -1748,7 +1876,7 @@ mod tests {
         let mut blocks = [0u8; 4 * 512];
         assert!(matches!(
             sd::read_blocks(&mut h, &card, 8, blocks.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::Data(18, _)))
+            Err(BlockTransferError::Host(Error::Data { command: 18, .. }))
         ));
         assert_eq!(h.registers_mut().commands, [(18, 8), (12, 0)]);
         sd::read_blocks(&mut h, &card, 8, blocks.as_chunks_mut().0).unwrap();
@@ -1776,7 +1904,7 @@ mod tests {
         let data = [0xa5u8; 2 * 512];
         assert!(matches!(
             sd::write_blocks(&mut h, &card, 4, data.as_chunks().0),
-            Err(BlockTransferError::Host(Error::Data(25, _)))
+            Err(BlockTransferError::Host(Error::Data { command: 25, .. }))
         ));
         assert_eq!(h.registers_mut().commands, [(25, 4), (12, 0)]);
         h.registers_mut().crc_error_at_end = false;

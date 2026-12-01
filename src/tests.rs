@@ -90,7 +90,9 @@ fn an_empty_slot_is_no_card_not_a_hang() {
     let mut h = host(CardKind::Empty, 1024);
     assert!(matches!(
         sd::identify(&mut h, sd::BusWidth::Four),
-        Err(InitializationError::NoCard(Error::NoResponse(1)))
+        Err(InitializationError::NoCard(Error::NoResponse {
+            command: 1
+        }))
     ));
 }
 
@@ -185,7 +187,7 @@ fn a_data_crc_error_is_reported_with_its_command() {
     let mut buffer = [0u8; BLOCK_BYTES];
     assert!(matches!(
         sd::read_blocks(&mut h, &card, 0, buffer.as_chunks_mut().0),
-        Err(BlockTransferError::Host(Error::Data(17, raw_interrupt_status))) if raw_interrupt_status & crate::registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
+        Err(BlockTransferError::Host(Error::Data { command: 17, status: raw_interrupt_status })) if raw_interrupt_status & crate::registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
     ));
 }
 
@@ -314,28 +316,22 @@ fn a_sixteen_bit_queue_is_refused_at_the_door() {
         1024,
         32,
     ));
-    assert!(matches!(
-        HostController::new(narrow, 50_000_000, None),
-        Err(Error::QueueWidth(0))
-    ));
-
-    // The same refusal through the constructor that hands the window back, untouched: no command
-    // went out, and the window brings a card up once it is used as it is.
-    let narrow = Narrow(SimulatedHostController::new(
-        CardKind::SdHighCapacity,
-        1024,
-        32,
-    ));
-    let Err((error, Narrow(window))) =
-        HostController::new_returning_window(narrow, 50_000_000, None)
-    else {
+    // The refusal hands the window back untouched: no command went out, and the window brings a
+    // card up once it is used as it is.
+    let Err(error) = HostController::new(narrow, 50_000_000, None) else {
         panic!("a 16-bit queue was taken");
     };
-    assert_eq!(error, Error::QueueWidth(0));
+    assert_eq!(error.width_field(), 0);
+    assert_eq!(
+        std::format!("{error:?}"),
+        "NewControllerError { width_field: 0, .. }"
+    );
+    assert!(core::error::Error::source(&error).is_none());
+    let Narrow(window) = error.into_inner();
     assert!(window.commands.is_empty());
-    let (mut h, _) = HostController::new_returning_window(window, 50_000_000, None)
-        .map_err(|(error, _)| error)
-        .unwrap();
+    let Ok((mut h, _)) = HostController::new(window, 50_000_000, None) else {
+        panic!("the window was refused a second time");
+    };
     assert_eq!(
         sd::identify(&mut h, sd::BusWidth::Four).unwrap().blocks,
         1024
@@ -368,11 +364,12 @@ fn a_sixty_four_bit_queue_is_refused_with_its_width_field() {
         1024,
         32,
     ));
-    let Err((error, Wide(window))) = HostController::new_returning_window(wide, 50_000_000, None)
-    else {
+    let Err(error) = HostController::new(wide, 50_000_000, None) else {
         panic!("a 64-bit queue was taken");
     };
-    assert_eq!(error, Error::QueueWidth(2));
+    assert_eq!(error.width_field(), 2);
+    assert_eq!(std::format!("{error}"), "unsupported FIFO width field 2");
+    let Wide(window) = error.into_inner();
     assert!(window.commands.is_empty());
 }
 
@@ -439,7 +436,7 @@ fn a_wrong_interface_echo_is_refused_rather_than_guessed_at() {
     let mut h = faulty(CardKind::SdHighCapacity, 8192, &[(8, 0, Fault::EchoWrong)]);
     assert!(matches!(
         sd::identify(&mut h, sd::BusWidth::Four),
-        Err(InitializationError::InterfaceCondition(r)) if r & 0xfff != 0x1aa
+        Err(InitializationError::InterfaceCondition { echo: r }) if r & 0xfff != 0x1aa
     ));
 }
 
@@ -514,7 +511,7 @@ fn a_card_that_never_finishes_power_up_is_reported_with_its_last_operation_condi
             let busy_done = card::OPERATION_CONDITIONS_BUSY_DONE;
             let reported = matches!(
                 sd::identify(&mut h, sd::BusWidth::Four),
-                Err(InitializationError::PowerUp(conditions)) if conditions & busy_done == 0
+                Err(InitializationError::PowerUp { operation_conditions: conditions }) if conditions & busy_done == 0
             );
             let _ = sender.send(reported);
         }
@@ -538,7 +535,9 @@ fn an_sd_2_0_card_silent_to_its_first_application_command_is_no_card_not_an_embe
     );
     assert!(matches!(
         sd::identify(&mut h, sd::BusWidth::Four),
-        Err(InitializationError::NoCard(Error::NoResponse(55)))
+        Err(InitializationError::NoCard(Error::NoResponse {
+            command: 55
+        }))
     ));
 }
 
@@ -552,10 +551,10 @@ fn each_identification_step_names_itself_when_the_card_goes_silent() {
         );
         assert_eq!(
             sd::identify(&mut h, sd::BusWidth::Four),
-            Err(InitializationError::Identify(
-                index,
-                Error::NoResponse(index)
-            )),
+            Err(InitializationError::Identify {
+                command: index,
+                source: Error::NoResponse { command: index }
+            }),
             "CMD{index}"
         );
     }
@@ -566,7 +565,10 @@ fn each_identification_step_names_itself_when_the_card_goes_silent() {
     );
     assert_eq!(
         sd::identify(&mut h, sd::BusWidth::Eight),
-        Err(InitializationError::Identify(3, Error::NoResponse(3)))
+        Err(InitializationError::Identify {
+            command: 3,
+            source: Error::NoResponse { command: 3 }
+        })
     );
 }
 
@@ -581,10 +583,10 @@ fn each_configuration_step_names_itself_when_the_card_goes_silent() {
         );
         assert_eq!(
             sd::identify(&mut h, sd::BusWidth::Four),
-            Err(InitializationError::Configure(
-                index,
-                Error::NoResponse(index)
-            )),
+            Err(InitializationError::Configure {
+                command: index,
+                source: Error::NoResponse { command: index }
+            }),
             "CMD{index}"
         );
     }
@@ -596,7 +598,10 @@ fn each_configuration_step_names_itself_when_the_card_goes_silent() {
     );
     assert_eq!(
         sd::identify(&mut h, sd::BusWidth::Eight),
-        Err(InitializationError::Configure(8, Error::NoResponse(8)))
+        Err(InitializationError::Configure {
+            command: 8,
+            source: Error::NoResponse { command: 8 }
+        })
     );
 }
 
@@ -630,7 +635,7 @@ fn an_error_bit_in_a_status_answer_stops_identification_at_that_command() {
     let unknown_error = 1 << 19;
     assert!(matches!(
         sd::identify(&mut h, sd::BusWidth::Four),
-        Err(InitializationError::Status(7, r)) if r & unknown_error != 0
+        Err(InitializationError::Status { command: 7, status: r }) if r & unknown_error != 0
     ));
     let mut h = faulty(
         CardKind::MultimediaCard,
@@ -639,7 +644,7 @@ fn an_error_bit_in_a_status_answer_stops_identification_at_that_command() {
     );
     assert!(matches!(
         sd::identify(&mut h, sd::BusWidth::Eight),
-        Err(InitializationError::Status(3, _))
+        Err(InitializationError::Status { command: 3, .. })
     ));
     let mut h = faulty(
         CardKind::SdHighCapacity,
@@ -648,7 +653,7 @@ fn an_error_bit_in_a_status_answer_stops_identification_at_that_command() {
     );
     assert!(matches!(
         sd::identify(&mut h, sd::BusWidth::Four),
-        Err(InitializationError::Status(16, _))
+        Err(InitializationError::Status { command: 16, .. })
     ));
 }
 
@@ -661,7 +666,9 @@ fn a_card_specific_data_this_driver_cannot_size_is_refused_with_its_structure() 
         .0;
     assert_eq!(
         sd::identify(&mut h, sd::BusWidth::Four),
-        Err(InitializationError::Capacity(3))
+        Err(InitializationError::Capacity {
+            structure_version: 3
+        })
     );
 }
 
@@ -676,7 +683,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let mut one = [0u8; BLOCK_BYTES];
     assert!(matches!(
         sd::read_blocks(&mut h, &card, 0, one.as_chunks_mut().0),
-        Err(BlockTransferError::Status(_))
+        Err(BlockTransferError::Status { .. })
     ));
     // A single-block write is CMD24; its R1, then the status after programming, are each
     // checked.
@@ -688,7 +695,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     assert!(matches!(
         sd::write_blocks(&mut h, &card, 9, one.as_chunks().0),
-        Err(BlockTransferError::Status(_))
+        Err(BlockTransferError::Status { .. })
     ));
     let mut h = faulty(
         CardKind::SdHighCapacity,
@@ -698,7 +705,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     assert!(matches!(
         sd::write_blocks(&mut h, &card, 9, one.as_chunks().0),
-        Err(BlockTransferError::Status(_))
+        Err(BlockTransferError::Status { .. })
     ));
     let mut h = host(CardKind::SdHighCapacity, 8192);
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
@@ -823,7 +830,7 @@ fn an_embedded_multimedia_card_that_never_powers_up_is_given_up_on_whatever_the_
         let busy_done = card::OPERATION_CONDITIONS_BUSY_DONE;
         let _ = sender.send(matches!(
             sd::identify(&mut h, sd::BusWidth::Eight),
-            Err(InitializationError::PowerUp(conditions)) if conditions & busy_done == 0
+            Err(InitializationError::PowerUp { operation_conditions: conditions }) if conditions & busy_done == 0
         ));
     });
     assert_eq!(
@@ -853,7 +860,7 @@ fn an_sd_card_that_never_powers_up_is_given_up_on_whatever_the_clock_steps() {
         let busy_done = card::OPERATION_CONDITIONS_BUSY_DONE;
         let _ = sender.send(matches!(
             sd::identify(&mut h, sd::BusWidth::Eight),
-            Err(InitializationError::PowerUp(conditions)) if conditions & busy_done == 0
+            Err(InitializationError::PowerUp { operation_conditions: conditions }) if conditions & busy_done == 0
         ));
     });
     assert_eq!(
@@ -868,23 +875,20 @@ fn an_sd_card_that_never_powers_up_is_given_up_on_whatever_the_clock_steps() {
 #[test]
 fn the_error_enums_display_and_implement_the_error_trait() {
     use crate::host_controller::Error;
-    use crate::internal_direct_memory_access::Refusal;
     use crate::sd::{BlockTransferError, InitializationError};
     fn text<E: core::error::Error>(e: E) -> std::string::String {
         std::format!("{e}")
     }
     assert_eq!(text(Error::Busy), "the card stayed busy past the deadline");
     assert_eq!(
-        text(Refusal::Alignment(0x1001)),
-        "the region at 0x1001 does not start on a page"
-    );
-    assert_eq!(
-        text(InitializationError::GoIdle(Error::NoResponse(0))),
-        "CMD0 failed: no card answered command 0"
+        text(InitializationError::GoIdle(Error::NoResponse {
+            command: 0
+        })),
+        "CMD0 failed"
     );
     assert_eq!(
         text(BlockTransferError::Host(Error::ClockUpdate)),
-        "the transfer failed: the controller did not take a clock update"
+        "the transfer failed"
     );
 }
 
@@ -924,31 +928,49 @@ fn text(e: impl core::fmt::Display) -> std::string::String {
 #[test]
 fn every_controller_error_displays_its_sentence() {
     let host_errors = [
-        (Error::QueueWidth(2), "unsupported FIFO width field 2"),
         (
-            Error::ResetStuck(0x7),
+            Error::ResetStuck { last_read: 0x7 },
             "a reset bit did not clear (read 0x7)",
         ),
         (
             Error::ClockUpdate,
             "the controller did not take a clock update",
         ),
-        (Error::CommandNotTaken(17), "command 17 was not taken"),
         (
-            Error::CommandTimeout(17, 0x100),
+            Error::CommandNotTaken { command: 17 },
+            "command 17 was not taken",
+        ),
+        (
+            Error::CommandTimeout {
+                command: 17,
+                status: 0x100,
+            },
             "command 17 timed out (status 0x100)",
         ),
-        (Error::NoResponse(55), "no card answered command 55"),
         (
-            Error::BadResponse(2, 0x40),
+            Error::NoResponse { command: 55 },
+            "no card answered command 55",
+        ),
+        (
+            Error::BadResponse {
+                command: 2,
+                status: 0x40,
+            },
             "command 2 got a bad response (status 0x40)",
         ),
         (
-            Error::Data(18, 0x80),
+            Error::Data {
+                command: 18,
+                status: 0x80,
+            },
             "the data phase of command 18 failed (status 0x80)",
         ),
         (
-            Error::DataTimeout(18, 0x200, 512),
+            Error::DataTimeout {
+                command: 18,
+                status: 0x200,
+                bytes_owed: 512,
+            },
             "the data phase of command 18 timed out (status 0x200, 512 bytes owed)",
         ),
         (
@@ -957,7 +979,10 @@ fn every_controller_error_displays_its_sentence() {
         ),
         (Error::Busy, "the card stayed busy past the deadline"),
         (
-            Error::DirectMemoryAccess(25, 0x4),
+            Error::DirectMemoryAccess {
+                command: 25,
+                status: 0x4,
+            },
             "the internal DMA controller stopped during command 25 (status 0x4)",
         ),
     ];
@@ -970,10 +995,10 @@ fn every_controller_error_displays_its_sentence() {
 /// refused.
 #[test]
 fn every_region_refusal_displays_its_sentence() {
-    use crate::internal_direct_memory_access::Refusal;
+    use crate::internal_direct_memory_access::NewEngineErrorKind as Refusal;
     let refusals = [
         (
-            Refusal::NoInternalDirectMemoryAccess(1),
+            Refusal::NoInternalDirectMemoryAccess { interface_field: 1 },
             "the controller has no internal DMA controller (field 1)",
         ),
         (
@@ -981,15 +1006,19 @@ fn every_region_refusal_displays_its_sentence() {
             "64-bit descriptors are not supported",
         ),
         (
-            Refusal::Alignment(0x1001),
+            Refusal::Alignment {
+                bus_address: 0x1001,
+            },
             "the region at 0x1001 does not start on a page",
         ),
         (
-            Refusal::Size(4096),
+            Refusal::Size { bytes: 4096 },
             "a region of 4096 bytes is not a descriptor page and data pages",
         ),
         (
-            Refusal::AboveFourGibibytes(0x1_0000_0000),
+            Refusal::AboveFourGibibytes {
+                bus_address: 0x1_0000_0000,
+            },
             "the region at 0x100000000 reaches above 4 GiB",
         ),
     ];
@@ -1004,44 +1033,57 @@ fn every_region_refusal_displays_its_sentence() {
 fn every_card_error_displays_its_sentence() {
     let initialization_errors = [
         (
-            InitializationError::Controller(Error::ResetStuck(1)),
-            "the controller would not start: a reset bit did not clear (read 0x1)",
+            InitializationError::Controller(Error::ResetStuck { last_read: 1 }),
+            "the controller would not start",
         ),
         (
-            InitializationError::GoIdle(Error::NoResponse(0)),
-            "CMD0 failed: no card answered command 0",
+            InitializationError::GoIdle(Error::NoResponse { command: 0 }),
+            "CMD0 failed",
         ),
         (
-            InitializationError::InterfaceCondition(0x1a5),
+            InitializationError::InterfaceCondition { echo: 0x1a5 },
             "CMD8 echoed 0x1a5",
         ),
         (
-            InitializationError::NoCard(Error::NoResponse(41)),
-            "no memory card answered: no card answered command 41",
+            InitializationError::NoCard(Error::NoResponse { command: 41 }),
+            "no memory card answered",
         ),
         (
-            InitializationError::PowerUp(0xff8000),
+            InitializationError::PowerUp {
+                operation_conditions: 0xff8000,
+            },
             "the card stayed busy at power up (OCR 0xff8000)",
         ),
         (
-            InitializationError::Identify(2, Error::NoResponse(2)),
-            "CMD2 failed during identification: no card answered command 2",
+            InitializationError::Identify {
+                command: 2,
+                source: Error::NoResponse { command: 2 },
+            },
+            "CMD2 failed during identification",
         ),
         (
-            InitializationError::Capacity(3),
+            InitializationError::Capacity {
+                structure_version: 3,
+            },
             "the card specific data gives no capacity (structure 3)",
         ),
         (
-            InitializationError::Configure(16, Error::NoResponse(16)),
-            "CMD16 failed during configuration: no card answered command 16",
+            InitializationError::Configure {
+                command: 16,
+                source: Error::NoResponse { command: 16 },
+            },
+            "CMD16 failed during configuration",
         ),
         (
-            InitializationError::Status(7, 0x80000),
+            InitializationError::Status {
+                command: 7,
+                status: 0x80000,
+            },
             "CMD7 reported a card error (status 0x80000)",
         ),
         (
             InitializationError::TransferClock(Error::ClockUpdate),
-            "the transfer clock would not start: the controller did not take a clock update",
+            "the transfer clock would not start",
         ),
     ];
     for (error, sentence) in initialization_errors {
@@ -1052,16 +1094,51 @@ fn every_card_error_displays_its_sentence() {
             BlockTransferError::Range,
             "the buffer holds no block, or the block range runs past what the card can address",
         ),
+        (BlockTransferError::Host(Error::Busy), "the transfer failed"),
         (
-            BlockTransferError::Host(Error::Busy),
-            "the transfer failed: the card stayed busy past the deadline",
-        ),
-        (
-            BlockTransferError::Status(0x400000),
+            BlockTransferError::Status { status: 0x400000 },
             "the card reported an error (status 0x400000)",
         ),
     ];
     for (error, sentence) in block_transfer_errors {
         assert_eq!(text(error), sentence);
     }
+}
+
+/// **A wrapping error hands its controller error to `source`**, and an error that wraps nothing
+/// has no source, so a report that walks the chain prints each cause once.
+#[test]
+fn a_wrapping_error_returns_its_controller_error_from_source() {
+    use core::error::Error as _;
+    let inner = Error::NoResponse { command: 2 };
+    let wrapping = [
+        InitializationError::Controller(inner),
+        InitializationError::GoIdle(inner),
+        InitializationError::NoCard(inner),
+        InitializationError::Identify {
+            command: 2,
+            source: inner,
+        },
+        InitializationError::Configure {
+            command: 2,
+            source: inner,
+        },
+        InitializationError::TransferClock(inner),
+    ];
+    for error in wrapping {
+        let source = error.source().expect("a wrapping error has a source");
+        assert_eq!(source.downcast_ref::<Error>(), Some(&inner), "{error:?}");
+    }
+    assert!(
+        InitializationError::Capacity {
+            structure_version: 3
+        }
+        .source()
+        .is_none()
+    );
+    let host = BlockTransferError::Host(inner);
+    let source = host.source().expect("a host error has a source");
+    assert_eq!(source.downcast_ref::<Error>(), Some(&inner));
+    assert!(BlockTransferError::Range.source().is_none());
+    assert!(Error::Busy.source().is_none());
 }
