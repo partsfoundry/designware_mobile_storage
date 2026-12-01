@@ -7,7 +7,7 @@ Expected to fail: `assert!(model.block_bytes_set)`.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -631,17 +631,6 @@ pub(crate) fn configure_sd<R: RegisterWindowAndClock, D: DirectMemoryAccessRegio
+@@ -631,17 +631,6 @@
          host.set_bus_width(4);
          card.bus_width = BusWidth::Four;
      }
