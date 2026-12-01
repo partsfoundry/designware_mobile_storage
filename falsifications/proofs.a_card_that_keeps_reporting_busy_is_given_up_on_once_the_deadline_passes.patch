@@ -8,12 +8,12 @@ Expected to fail: the assertion in `BusyForeverCard::write` that power-up sends 
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -436,7 +436,7 @@
+@@ -689,7 +689,7 @@ fn sd_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
              return Ok(operation_conditions);
          }
          if host.registers_mut().now_microseconds().wrapping_sub(start)
 -            > POWER_UP_DEADLINE_MICROSECONDS
 +            > POWER_UP_DEADLINE_MICROSECONDS * 1_000
          {
-             return Err(InitializationError::PowerUp(operation_conditions));
-         }
+             return Err(InitializationError::PowerUp {
+                 operation_conditions,

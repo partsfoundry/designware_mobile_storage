@@ -7,7 +7,7 @@ Expected to fail: `assert!(model.block_bytes_set)`.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -545,14 +545,6 @@
+@@ -631,17 +631,6 @@ pub(crate) fn configure_sd<R: RegisterWindowAndClock, D: DirectMemoryAccessRegio
          host.set_bus_width(4);
          card.bus_width = BusWidth::Four;
      }
@@ -17,7 +17,10 @@ diff --git a/src/sd.rs b/src/sd.rs
 -            BLOCK_BYTES as u32,
 -            Response::R1,
 -        ))
--        .map_err(|e| InitializationError::Configure(command::SET_BLOCK_LENGTH, e))?;
+-        .map_err(|e| InitializationError::Configure {
+-            command: command::SET_BLOCK_LENGTH,
+-            source: e,
+-        })?;
 -    r1_ok(command::SET_BLOCK_LENGTH, r1[0])?;
      card.clock_hertz = host
          .set_clock(TRANSFER_HERTZ)

@@ -8,7 +8,7 @@ harness states (the bring-up panics nowhere).
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -435,7 +435,7 @@
+@@ -688,7 +688,7 @@ fn sd_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
          if operation_conditions & OPERATION_CONDITIONS_BUSY_DONE != 0 {
              return Ok(operation_conditions);
          }
@@ -16,4 +16,4 @@ diff --git a/src/sd.rs b/src/sd.rs
 +        if host.registers_mut().now_microseconds() - start
              > POWER_UP_DEADLINE_MICROSECONDS
          {
-             return Err(InitializationError::PowerUp(operation_conditions));
+             return Err(InitializationError::PowerUp {

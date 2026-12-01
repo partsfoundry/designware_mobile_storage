@@ -10,12 +10,14 @@ Expected to fail: the assertion that a `BadResponse` carries `RCRC` or `RE`, on 
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -477,7 +477,7 @@
-             return Err(Error::CommandTimeout(command.index, status));
+@@ -822,8 +822,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
+             });
          }
          if status & registers::RAW_INTERRUPT_RESPONSE_TIMEOUT != 0 {
--            return Err(Error::NoResponse(command.index));
-+            return Err(Error::BadResponse(command.index, status));
+-            return Err(Error::NoResponse {
++            return Err(Error::BadResponse {
+                 command: command.index,
++                status,
+             });
          }
          if status
-             & (registers::RAW_INTERRUPT_RESPONSE_CRC_ERROR

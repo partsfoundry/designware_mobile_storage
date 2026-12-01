@@ -360,7 +360,7 @@ fn the_direct_memory_access_wait_returns_once_its_deadline_has_passed() {
     assert!(host.registers_mut().taken <= past_from + count as usize + 1);
     kani::cover!(matches!(
         result,
-        Err(crate::host_controller::Error::DataTimeout(..))
+        Err(crate::host_controller::Error::DataTimeout { .. })
     ));
 }
 
@@ -505,11 +505,14 @@ fn sending_a_command_is_total_against_any_controller() {
             }
         }
         Err(Error::Busy) => {}
-        Err(Error::CommandNotTaken(index) | Error::NoResponse(index)) => {
+        Err(Error::CommandNotTaken { command: index } | Error::NoResponse { command: index }) => {
             assert!(index == command.index);
         }
-        Err(Error::CommandTimeout(index, _)) => assert!(index == command.index),
-        Err(Error::BadResponse(index, status)) => {
+        Err(Error::CommandTimeout { command: index, .. }) => assert!(index == command.index),
+        Err(Error::BadResponse {
+            command: index,
+            status,
+        }) => {
             assert!(index == command.index);
             assert!(
                 status
@@ -667,7 +670,7 @@ fn a_failed_multiple_block_data_phase_is_stopped() {
     };
     if matches!(
         result,
-        Err(Error::Data(..) | Error::DataTimeout(..) | Error::DirectMemoryAccess(..))
+        Err(Error::Data { .. } | Error::DataTimeout { .. } | Error::DirectMemoryAccess { .. })
     ) {
         let window = host.registers_mut();
         assert!(
@@ -1472,7 +1475,7 @@ fn a_card_that_keeps_reporting_busy_is_given_up_on_once_the_deadline_passes() {
     } else {
         assert!(matches!(
             result,
-            Err(crate::sd::InitializationError::PowerUp(operation_conditions))
+            Err(crate::sd::InitializationError::PowerUp { operation_conditions })
                 if operation_conditions & crate::card::OPERATION_CONDITIONS_BUSY_DONE == 0
         ));
         assert!(card.power_up_commands >= 1);

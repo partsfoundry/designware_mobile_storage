@@ -78,10 +78,18 @@ fn first_sector_reads_what_the_card_holds() {
 
 The crate's own `tests/simulator.rs` runs this test word for word.
 
-Every error enum implements `Display` and `core::error::Error`. These are `host_controller::Error`,
-`sd::InitializationError`, `sd::BlockTransferError` and `internal_direct_memory_access::Refusal`.
-They and `sd::CardKind` are `#[non_exhaustive]`. A `match` on one needs a wildcard arm, and a later
-release can add a variant without breaking you.
+Every error type implements `Display` and `core::error::Error`. The enums are
+`host_controller::Error`, `sd::InitializationError`, `sd::BlockTransferError` and
+`internal_direct_memory_access::NewEngineErrorKind`. Their data sits in named fields. They, each
+variant with named fields, and `sd::CardKind` are `#[non_exhaustive]`, so a `match` needs a
+wildcard arm and matches a variant with fields as `{ command, .. }`. A later release can add a
+variant or a field without breaking you. An error that wraps a controller error returns it from
+`source` and leaves it out of its own message.
+
+The two constructors that take an owned value hand it back when they refuse it.
+`HostController::new` refuses with a `host_controller::NewControllerError`, and
+`InternalDirectMemoryAccess::new` with an `internal_direct_memory_access::NewEngineError`. Each
+gives the reason, and `into_inner` returns the register window or the region untouched.
 
 ## What is proven
 
