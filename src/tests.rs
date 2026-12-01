@@ -1104,3 +1104,41 @@ fn every_card_error_displays_its_sentence() {
         assert_eq!(text(error), sentence);
     }
 }
+
+/// **A wrapping error hands its controller error to `source`**, and an error that wraps nothing
+/// has no source, so a report that walks the chain prints each cause once.
+#[test]
+fn a_wrapping_error_returns_its_controller_error_from_source() {
+    use core::error::Error as _;
+    let inner = Error::NoResponse { command: 2 };
+    let wrapping = [
+        InitializationError::Controller(inner),
+        InitializationError::GoIdle(inner),
+        InitializationError::NoCard(inner),
+        InitializationError::Identify {
+            command: 2,
+            source: inner,
+        },
+        InitializationError::Configure {
+            command: 2,
+            source: inner,
+        },
+        InitializationError::TransferClock(inner),
+    ];
+    for error in wrapping {
+        let source = error.source().expect("a wrapping error has a source");
+        assert_eq!(source.downcast_ref::<Error>(), Some(&inner), "{error:?}");
+    }
+    assert!(
+        InitializationError::Capacity {
+            structure_version: 3
+        }
+        .source()
+        .is_none()
+    );
+    let host = BlockTransferError::Host(inner);
+    let source = host.source().expect("a host error has a source");
+    assert_eq!(source.downcast_ref::<Error>(), Some(&inner));
+    assert!(BlockTransferError::Range.source().is_none());
+    assert!(Error::Busy.source().is_none());
+}
