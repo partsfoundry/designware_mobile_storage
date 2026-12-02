@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: partsfoundry/crate-workflows/.github/workflows/release.yml@cc024774fc2924456426f24b1c0a4fcc6d1cdf64
+    uses: partsfoundry/crate-workflows/.github/workflows/release.yml@c5465a2545ef2df3fb19983c0ac7d3c9f3ce44ee
     with:
       version: ${{ inputs.version }}
       dry-run: ${{ inputs.dry-run }}
@@ -29,3 +29,4 @@ jobs:
     secrets:
       NIFE_SMELTER_APP_ID: ${{ secrets.NIFE_SMELTER_APP_ID }}
       NIFE_SMELTER_PRIVATE_KEY: ${{ secrets.NIFE_SMELTER_PRIVATE_KEY }}
+      CRATES_IO_FIRST_PUBLISH_TOKEN: ${{ secrets.CRATES_IO_FIRST_PUBLISH_TOKEN }}

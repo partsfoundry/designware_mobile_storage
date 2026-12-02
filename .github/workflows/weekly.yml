@@ -7,7 +7,13 @@ permissions:
   contents: read
 jobs:
   weekly:
-    uses: partsfoundry/crate-workflows/.github/workflows/weekly.yml@cc024774fc2924456426f24b1c0a4fcc6d1cdf64
+    # issues: write lets the compared-crates job open, update and close the issue that lists the
+    # crates the README compares with that have released since; without it the run still runs and
+    # the filing ends in a warning.
+    permissions:
+      contents: read
+      issues: write
+    uses: partsfoundry/crate-workflows/.github/workflows/weekly.yml@c5465a2545ef2df3fb19983c0ac7d3c9f3ce44ee
     with:
       # The bare-metal targets ci.yml names, so drift and msrv build them too.
       targets: aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
