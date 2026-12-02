@@ -9,8 +9,9 @@ sentence beside it.
   `raw_interrupt_status` in `Error::CommandTimeout`, `BadResponse`, `Data` and `DataTimeout`,
   `internal_direct_memory_access_status` in `Error::DirectMemoryAccess`, and `card_status` in
   `InitializationError::Status` and `BlockTransferError::Status`. The field `bus_address` of
-  `NewEngineErrorKind::Alignment` and `AboveFourGibibytes` is `direct_memory_access_bus_address`.
-  `NewEngineErrorKind::Addressing64` is `SixtyFourBitAddressing`.
+  `NewEngineErrorKind::Alignment` and `AboveFourGibibytes` is `direct_memory_access_bus_address`,
+  the name the trait's method uses. `NewEngineErrorKind::Addressing64` is `SixtyFourBitAddressing`,
+  which spells its number out.
 
 ## 0.1.0-pre.5
 
