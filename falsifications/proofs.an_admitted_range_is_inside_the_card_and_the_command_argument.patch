@@ -10,10 +10,10 @@ blocks and a logical block address at or past 8 Mi.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -520,11 +520,8 @@
-     if count == 0 || end > card_blocks {
-         return false;
-     }
+@@ -871,11 +871,8 @@
+ ) -> bool {
+     // A sum past `u64::MAX` is past either limit, so saturating keeps the answer.
+     let end = logical_block_address.saturating_add(count);
 -    if block_addressed {
 -        end <= 1 << 32
 -    } else {

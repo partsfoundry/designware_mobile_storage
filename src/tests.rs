@@ -129,19 +129,25 @@ fn a_transfer_that_is_empty_or_does_not_fit_the_card_is_refused_before_anything_
     let mut buffer = [[0u8; BLOCK_BYTES]; 1];
     assert_eq!(
         sd::read_blocks(&mut h, &card, 8192, &mut buffer),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::OutOfRange {
+            logical_block_address: 8192,
+            blocks: 1
+        })
     );
     assert_eq!(
         sd::read_blocks(&mut h, &card, 0, &mut buffer[..0]),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::NoBlocks)
     );
     assert_eq!(
         sd::write_blocks(&mut h, &card, 0, &[]),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::NoBlocks)
     );
     assert_eq!(
         sd::write_blocks(&mut h, &card, u64::MAX, &buffer),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::OutOfRange {
+            logical_block_address: u64::MAX,
+            blocks: 1
+        })
     );
     assert_eq!(h.registers_mut().commands.len(), sent);
 }
@@ -683,7 +689,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let mut one = [0u8; BLOCK_BYTES];
     assert!(matches!(
         sd::read_blocks(&mut h, &card, 0, one.as_chunks_mut().0),
-        Err(BlockTransferError::Status { .. })
+        Err(BlockTransferError::Status { command: 17, .. })
     ));
     // A single-block write is CMD24; its R1, then the status after programming, are each
     // checked.
@@ -695,7 +701,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     assert!(matches!(
         sd::write_blocks(&mut h, &card, 9, one.as_chunks().0),
-        Err(BlockTransferError::Status { .. })
+        Err(BlockTransferError::Status { command: 24, .. })
     ));
     let mut h = faulty(
         CardKind::SdHighCapacity,
@@ -705,7 +711,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     assert!(matches!(
         sd::write_blocks(&mut h, &card, 9, one.as_chunks().0),
-        Err(BlockTransferError::Status { .. })
+        Err(BlockTransferError::Status { command: 13, .. })
     ));
     let mut h = host(CardKind::SdHighCapacity, 8192);
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
@@ -879,7 +885,10 @@ fn the_error_enums_display_and_implement_the_error_trait() {
     fn text<E: core::error::Error>(e: E) -> std::string::String {
         std::format!("{e}")
     }
-    assert_eq!(text(Error::Busy), "the card stayed busy past the deadline");
+    assert_eq!(
+        text(Error::BusyBeforeCommand { command: 17 }),
+        "the card stayed busy past the deadline before command 17"
+    );
     assert_eq!(
         text(InitializationError::GoIdle(Error::NoResponse {
             command: 0
@@ -910,12 +919,24 @@ fn a_call_that_does_not_match_the_commands_data_phase_is_refused_unsent() {
     );
     let without_data = Command::new(command::SEND_STATUS, 0, Response::R1);
     let mut buffer = [0u8; BLOCK_BYTES];
-    assert_eq!(h.send_command(&with_data), Err(Error::BufferSize));
+    assert_eq!(
+        h.send_command(&with_data),
+        Err(Error::UnexpectedDataPhase {
+            command: command::READ_SINGLE_BLOCK
+        })
+    );
     assert_eq!(
         h.read_data(&without_data, &mut buffer),
-        Err(Error::BufferSize)
+        Err(Error::NoDataPhase {
+            command: command::SEND_STATUS
+        })
     );
-    assert_eq!(h.write_data(&without_data, &buffer), Err(Error::BufferSize));
+    assert_eq!(
+        h.write_data(&without_data, &buffer),
+        Err(Error::NoDataPhase {
+            command: command::SEND_STATUS
+        })
+    );
     assert!(h.registers_mut().commands.is_empty());
 }
 
@@ -923,14 +944,18 @@ fn text(e: impl core::fmt::Display) -> std::string::String {
     std::format!("{e}")
 }
 
-/// **Every controller error prints its own sentence**, with its fields where it has them, so a
-/// board transcript that stops on one says which and where.
+/// **Every reset, clock and command error prints its own sentence**, with its fields where it has
+/// them, so a board transcript that stops on one says which and where.
 #[test]
-fn every_controller_error_displays_its_sentence() {
+fn every_reset_clock_and_command_error_displays_its_sentence() {
     let host_errors = [
         (
-            Error::ResetStuck { last_read: 0x7 },
-            "a reset bit did not clear (read 0x7)",
+            Error::ControlResetStuck { last_read: 0x7 },
+            "a control reset bit did not clear (read 0x7)",
+        ),
+        (
+            Error::BusModeResetStuck { last_read: 0x1 },
+            "the internal DMA controller's reset bit did not clear (read 0x1)",
         ),
         (
             Error::ClockUpdate,
@@ -958,6 +983,17 @@ fn every_controller_error_displays_its_sentence() {
             },
             "command 2 got a bad response (status 0x40)",
         ),
+    ];
+    for (error, sentence) in host_errors {
+        assert_eq!(text(error), sentence);
+    }
+}
+
+/// **Every data phase, busy and direct memory access error prints its own sentence**, with its
+/// fields, so a board transcript that stops on one says which and where.
+#[test]
+fn every_data_phase_busy_and_direct_memory_access_error_displays_its_sentence() {
+    let host_errors = [
         (
             Error::Data {
                 command: 18,
@@ -974,10 +1010,48 @@ fn every_controller_error_displays_its_sentence() {
             "the data phase of command 18 timed out (status 0x200, 512 bytes owed)",
         ),
         (
-            Error::BufferSize,
-            "the buffer does not match the command's data phase",
+            Error::UnexpectedDataPhase { command: 13 },
+            "command 13 has a data phase",
         ),
-        (Error::Busy, "the card stayed busy past the deadline"),
+        (
+            Error::NoDataPhase { command: 13 },
+            "command 13 has no data phase",
+        ),
+        (
+            Error::WrongDirection { command: 24 },
+            "command 24 moves its data the other way",
+        ),
+        (
+            Error::BufferLength {
+                command: 17,
+                data_bytes: 512,
+                buffer_bytes: 1024,
+            },
+            "the data phase of command 17 moves 512 bytes, not 1024",
+        ),
+        (
+            Error::PartialWord {
+                command: 17,
+                data_bytes: 6,
+            },
+            "the data phase of command 17 moves 6 bytes, not whole words",
+        ),
+        (
+            Error::RegionTooSmall {
+                command: 18,
+                data_bytes: 8704,
+                capacity_bytes: 8192,
+            },
+            "the data phase of command 18 moves 8704 bytes, more than the 8192 the region holds",
+        ),
+        (
+            Error::BusyBeforeCommand { command: 17 },
+            "the card stayed busy past the deadline before command 17",
+        ),
+        (
+            Error::BusyAfterCommand { command: 24 },
+            "the card stayed busy past the deadline after command 24",
+        ),
         (
             Error::DirectMemoryAccess {
                 command: 25,
@@ -1033,7 +1107,7 @@ fn every_region_refusal_displays_its_sentence() {
 fn every_card_error_displays_its_sentence() {
     let initialization_errors = [
         (
-            InitializationError::Controller(Error::ResetStuck { last_read: 1 }),
+            InitializationError::Controller(Error::ControlResetStuck { last_read: 1 }),
             "the controller would not start",
         ),
         (
@@ -1090,14 +1164,42 @@ fn every_card_error_displays_its_sentence() {
         assert_eq!(text(error), sentence);
     }
     let block_transfer_errors = [
+        (BlockTransferError::NoBlocks, "the buffer holds no block"),
         (
-            BlockTransferError::Range,
-            "the buffer holds no block, or the block range runs past what the card can address",
+            BlockTransferError::TooManyBlocks { blocks: 8_388_608 },
+            "8388608 blocks are more than the 8388607 one command moves",
         ),
-        (BlockTransferError::Host(Error::Busy), "the transfer failed"),
         (
-            BlockTransferError::Status { status: 0x400000 },
-            "the card reported an error (status 0x400000)",
+            BlockTransferError::OutOfRange {
+                logical_block_address: 8192,
+                blocks: 2,
+            },
+            "the range of 2 blocks from block 8192 runs past the card's last block",
+        ),
+        (
+            BlockTransferError::OutOfRange {
+                logical_block_address: 8192,
+                blocks: 1,
+            },
+            "the range of 1 block from block 8192 runs past the card's last block",
+        ),
+        (
+            BlockTransferError::PastCommandArgument {
+                logical_block_address: 8_388_608,
+                blocks: 3,
+            },
+            "the range of 3 blocks from block 8388608 runs past what a 32-bit command argument reaches",
+        ),
+        (
+            BlockTransferError::Host(Error::BusyAfterCommand { command: 24 }),
+            "the transfer failed",
+        ),
+        (
+            BlockTransferError::Status {
+                command: 18,
+                status: 0x400000,
+            },
+            "CMD18 reported a card error (status 0x400000)",
         ),
     ];
     for (error, sentence) in block_transfer_errors {
@@ -1139,6 +1241,40 @@ fn a_wrapping_error_returns_its_controller_error_from_source() {
     let host = BlockTransferError::Host(inner);
     let source = host.source().expect("a host error has a source");
     assert_eq!(source.downcast_ref::<Error>(), Some(&inner));
-    assert!(BlockTransferError::Range.source().is_none());
-    assert!(Error::Busy.source().is_none());
+    assert!(BlockTransferError::NoBlocks.source().is_none());
+    assert!(
+        BlockTransferError::OutOfRange {
+            logical_block_address: 0,
+            blocks: 1
+        }
+        .source()
+        .is_none()
+    );
+    assert!(Error::BusyAfterCommand { command: 24 }.source().is_none());
+}
+
+/// A card still busy when a transfer is due is reported before the command, which is not sent;
+/// a card that never finishes programming a write is reported after the command that wrote.
+#[test]
+fn a_busy_card_is_reported_before_or_after_the_command_it_holds_up() {
+    use crate::host_controller::Error;
+    let mut h = host(CardKind::SdHighCapacity, 8192);
+    let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
+    h.registers_mut().clock_step = 1_000;
+    h.registers_mut().programming_never_ends = true;
+    let one = [[0u8; BLOCK_BYTES]; 1];
+    assert_eq!(
+        sd::write_blocks(&mut h, &card, 9, &one),
+        Err(BlockTransferError::Host(Error::BusyAfterCommand {
+            command: 24
+        }))
+    );
+    h.registers_mut().busy_forever = true;
+    let mut two = [[0u8; BLOCK_BYTES]; 2];
+    assert_eq!(
+        sd::read_blocks(&mut h, &card, 0, &mut two),
+        Err(BlockTransferError::Host(Error::BusyBeforeCommand {
+            command: 18
+        }))
+    );
 }

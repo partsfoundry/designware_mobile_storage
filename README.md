@@ -80,11 +80,11 @@ The crate's own `tests/simulator.rs` runs this test word for word.
 
 Every error type implements `Display` and `core::error::Error`. The enums are
 `host_controller::Error`, `sd::InitializationError`, `sd::BlockTransferError` and
-`internal_direct_memory_access::NewEngineErrorKind`. Their data sits in named fields. They, each
-variant with named fields, and `sd::CardKind` are `#[non_exhaustive]`, so a `match` needs a
-wildcard arm and matches a variant with fields as `{ command, .. }`. A later release can add a
-variant or a field without breaking you. An error that wraps a controller error returns it from
-`source` and leaves it out of its own message.
+`internal_direct_memory_access::NewEngineErrorKind`. Each cause has its own variant, its data in
+named fields. They, each variant with named fields, and `sd::CardKind` are `#[non_exhaustive]`,
+so a `match` needs a wildcard arm and matches a variant with fields as `{ command, .. }`. A later
+release can add a variant or a field without breaking you. An error that wraps a controller error
+returns it from `source`, not in its own message.
 
 The two constructors that take an owned value hand it back when they refuse it.
 `HostController::new` refuses with a `host_controller::NewControllerError`, and
@@ -127,7 +127,7 @@ the simulated controller cover that. Only a board shows it for silicon.
   clock-update-only bit. It has a data phase exactly when the command has one, and the write bit
   only on a write.
 - Sending a command with no data phase ends and never panics, whatever the controller answers. Every
-  error names the command sent, and a bad response carries the status bit that made it bad. A short
+  error names this command, and a bad response carries the status bit that made it bad. A short
   response leaves words 1 to 3 zero.
 - A reset and a card clock change end and never panic. From a 50 megahertz base the card then runs
   at or below any target asked for. When the target is below the divider's range, it runs at the

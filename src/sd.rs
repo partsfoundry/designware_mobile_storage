@@ -156,7 +156,7 @@ pub enum InitializationError {
         /// The last operation conditions register (OCR) the card reported.
         operation_conditions: u32,
     },
-    /// `CMD2`, `CMD3`, `CMD9` or `CMD7` failed.
+    /// `CMD8` failed with anything but no response, or `CMD2`, `CMD3`, `CMD9` or `CMD7` failed.
     #[non_exhaustive]
     Identify {
         /// The command's index.
@@ -377,7 +377,20 @@ fn r1_ok(index: u8, r1: u32) -> Result<(), InitializationError> {
 ///
 /// # Errors
 ///
-/// The step that failed; see [`InitializationError`].
+/// The step that failed, in the order the steps run:
+///
+/// - [`InitializationError::Controller`] if the reset or the identification clock fails.
+/// - [`InitializationError::GoIdle`] if `CMD0` fails.
+/// - [`InitializationError::InterfaceCondition`] if `CMD8` echoes the wrong pattern.
+/// - [`InitializationError::NoCard`] if neither `ACMD41` nor `CMD1` is answered.
+/// - [`InitializationError::PowerUp`] if the card stays busy past the power-up deadline.
+/// - [`InitializationError::Identify`] if `CMD8` fails with anything but no response (a card that
+///   does not answer it is an older one), or if `CMD2`, `CMD3`, `CMD9` or `CMD7` fails.
+/// - [`InitializationError::Capacity`] if the CSD decodes to no capacity.
+/// - [`InitializationError::Configure`] if setting the bus width or the block length, or reading
+///   `EXT_CSD`, fails.
+/// - [`InitializationError::Status`] if a command's R1 status reports an error.
+/// - [`InitializationError::TransferClock`] if the controller does not take the transfer clock.
 pub fn identify<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     host: &mut HostController<R, D>,
     maximum_bus_width: BusWidth,
@@ -554,11 +567,13 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
             source: e,
         })?;
     r1_ok(command::SELECT_CARD, r1[0])?;
-    host.wait_not_busy()
-        .map_err(|e| InitializationError::Identify {
-            command: command::SELECT_CARD,
-            source: e,
-        })?;
+    host.wait_not_busy(Error::BusyAfterCommand {
+        command: command::SELECT_CARD,
+    })
+    .map_err(|e| InitializationError::Identify {
+        command: command::SELECT_CARD,
+        source: e,
+    })?;
     Ok((
         card_identification_raw,
         relative_card_address,
@@ -730,15 +745,41 @@ fn multimedia_card_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegi
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BlockTransferError {
-    /// The buffer holds no block, or the range runs past the card's end (or past what a 32-bit
-    /// address reaches).
-    Range,
+    /// The buffer holds no block.
+    NoBlocks,
+    /// The buffer holds more blocks than one command moves: its byte count must fit in 32 bits.
+    #[non_exhaustive]
+    TooManyBlocks {
+        /// The blocks the buffer holds.
+        blocks: usize,
+    },
+    /// The range runs past the card's last block.
+    #[non_exhaustive]
+    OutOfRange {
+        /// The range's first block.
+        logical_block_address: u64,
+        /// The blocks the buffer holds.
+        blocks: usize,
+    },
+    /// The range is on the card but runs past what the command's 32-bit argument
+    /// reaches: block 2^32 on a block-addressed card, or the byte at four gigabytes (block 2^23)
+    /// on a byte-addressed one.
+    #[non_exhaustive]
+    PastCommandArgument {
+        /// The range's first block.
+        logical_block_address: u64,
+        /// The blocks the buffer holds.
+        blocks: usize,
+    },
     /// The controller or the card failed.
     Host(Error),
-    /// The card's R1 status reported an error.
+    /// The card status a command returned reported an error: the R1 of the transfer command, or
+    /// the status `CMD13` reads once a write is programmed.
     #[non_exhaustive]
     Status {
-        /// The card status the R1 response carried.
+        /// The index of the command whose response carried the status.
+        command: u8,
+        /// The card status in that command's R1 response.
         status: u32,
     },
 }
@@ -746,12 +787,30 @@ pub enum BlockTransferError {
 impl core::fmt::Display for BlockTransferError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Range => f.write_str(
-                "the buffer holds no block, or the block range runs past what the card can address",
+            Self::NoBlocks => f.write_str("the buffer holds no block"),
+            Self::TooManyBlocks { blocks } => write!(
+                f,
+                "{blocks} blocks are more than the {MAXIMUM_BLOCKS_PER_COMMAND} one command moves"
+            ),
+            Self::OutOfRange {
+                logical_block_address,
+                blocks,
+            } => write!(
+                f,
+                "the range of {} from block {logical_block_address} runs past the card's last block",
+                BlockCount(*blocks)
+            ),
+            Self::PastCommandArgument {
+                logical_block_address,
+                blocks,
+            } => write!(
+                f,
+                "the range of {} from block {logical_block_address} runs past what a 32-bit command argument reaches",
+                BlockCount(*blocks)
             ),
             Self::Host(_) => f.write_str("the transfer failed"),
-            Self::Status { status } => {
-                write!(f, "the card reported an error (status {status:#x})")
+            Self::Status { command, status } => {
+                write!(f, "CMD{command} reported a card error (status {status:#x})")
             }
         }
     }
@@ -761,13 +820,33 @@ impl core::error::Error for BlockTransferError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Host(source) => Some(source),
-            Self::Range | Self::Status { .. } => None,
+            Self::NoBlocks
+            | Self::TooManyBlocks { .. }
+            | Self::OutOfRange { .. }
+            | Self::PastCommandArgument { .. }
+            | Self::Status { .. } => None,
+        }
+    }
+}
+
+/// The most blocks one command moves: `BYTCNT` is a 32-bit byte count.
+const MAXIMUM_BLOCKS_PER_COMMAND: u32 = u32::MAX / BLOCK_BYTES as u32;
+
+/// A count of blocks, printed with the noun that agrees with it.
+struct BlockCount(usize);
+
+impl core::fmt::Display for BlockCount {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            1 => f.write_str("1 block"),
+            blocks => write!(f, "{blocks} blocks"),
         }
     }
 }
 
 /// **Can `count` blocks from `logical_block_address` be addressed on `card`?** Inside the card, and
-/// (on a byte-addressed card) inside the four gigabytes a 32-bit byte address reaches.
+/// inside what the command's 32-bit argument reaches.
+#[cfg(any(test, kani))]
 #[must_use]
 pub(crate) const fn can_address_blocks(
     card_blocks: u64,
@@ -775,12 +854,29 @@ pub(crate) const fn can_address_blocks(
     logical_block_address: u64,
     count: u64,
 ) -> bool {
-    let Some(end) = logical_block_address.checked_add(count) else {
-        return false;
-    };
-    if count == 0 || end > card_blocks {
-        return false;
+    is_inside_card(card_blocks, logical_block_address, count)
+        && is_inside_command_argument(block_addressed, logical_block_address, count)
+}
+
+/// **Are `count` blocks from `logical_block_address` on a card of `card_blocks`?** At least one,
+/// and none past the last.
+const fn is_inside_card(card_blocks: u64, logical_block_address: u64, count: u64) -> bool {
+    match logical_block_address.checked_add(count) {
+        Some(end) => count != 0 && end <= card_blocks,
+        None => false,
     }
+}
+
+/// **Does the command's 32-bit argument reach the end of `count` blocks from
+/// `logical_block_address`?** Block 2^32 on a block-addressed card, the byte at four gigabytes
+/// on a byte-addressed one.
+const fn is_inside_command_argument(
+    block_addressed: bool,
+    logical_block_address: u64,
+    count: u64,
+) -> bool {
+    // A sum past `u64::MAX` is past either limit, so saturating keeps the answer.
+    let end = logical_block_address.saturating_add(count);
     if block_addressed {
         end <= 1 << 32
     } else {
@@ -807,30 +903,41 @@ fn data_command(argument: u32, blocks: u32, write: bool) -> Command {
     )
 }
 
-/// The block count and the address argument of a transfer of `len` bytes, once both are admitted.
+/// The block count and the address argument of a transfer of `count` blocks, once both are
+/// admitted.
 fn check(
     count: usize,
     card: &Card,
     logical_block_address: u64,
 ) -> Result<(u32, u32), BlockTransferError> {
-    // An empty buffer is refused here too: `can_address_blocks` admits no range of zero blocks.
+    if count == 0 {
+        return Err(BlockTransferError::NoBlocks);
+    }
     let blocks = count as u64;
-    // One refusal for both tests. A range `can_address_blocks` admits starts below 2^32 blocks
-    // on a block-addressed card and below 2^23 on a byte-addressed one, so its argument always
-    // fits; `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound.
+    if blocks > u64::from(MAXIMUM_BLOCKS_PER_COMMAND) {
+        return Err(BlockTransferError::TooManyBlocks { blocks: count });
+    }
+    if !is_inside_card(card.blocks, logical_block_address, blocks) {
+        return Err(BlockTransferError::OutOfRange {
+            logical_block_address,
+            blocks: count,
+        });
+    }
+    // A range the command argument reaches starts below 2^32 blocks on a block-addressed card and
+    // below 2^23 on a byte-addressed one, so its argument always fits.
+    // `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound for
+    // `can_address_blocks`, which is `is_inside_card` and `is_inside_command_argument` together:
+    // the two checks this function makes.
     match card.block_address_argument(logical_block_address) {
         Some(argument)
-            if blocks <= u64::from(u32::MAX) / BLOCK_BYTES as u64
-                && can_address_blocks(
-                    card.blocks,
-                    card.block_addressed,
-                    logical_block_address,
-                    blocks,
-                ) =>
+            if is_inside_command_argument(card.block_addressed, logical_block_address, blocks) =>
         {
             Ok((blocks as u32, argument))
         }
-        _ => Err(BlockTransferError::Range),
+        _ => Err(BlockTransferError::PastCommandArgument {
+            logical_block_address,
+            blocks: count,
+        }),
     }
 }
 
@@ -858,8 +965,19 @@ fn check(
 ///
 /// # Errors
 ///
-/// [`BlockTransferError::Range`] before anything is sent; otherwise what the controller or the
-/// card reported.
+/// Before anything is sent:
+///
+/// - [`BlockTransferError::NoBlocks`] if `buffer` is empty.
+/// - [`BlockTransferError::TooManyBlocks`] if it holds more blocks than one command moves.
+/// - [`BlockTransferError::OutOfRange`] if the range runs past the card's last block.
+/// - [`BlockTransferError::PastCommandArgument`] if it is on the card but past what the command's
+///   32-bit argument reaches.
+///
+/// Then:
+///
+/// - [`BlockTransferError::Host`] with the controller's [`Error`] from
+///   [`HostController::read_data`].
+/// - [`BlockTransferError::Status`] if the card's R1 response reports an error.
 pub fn read_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     host: &mut HostController<R, D>,
     card: &Card,
@@ -867,14 +985,15 @@ pub fn read_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     buffer: &mut [[u8; BLOCK_BYTES]],
 ) -> Result<(), BlockTransferError> {
     let (blocks, argument) = check(buffer.len(), card, logical_block_address)?;
+    let transfer = data_command(argument, blocks, false);
     let r1 = host
-        .read_data(
-            &data_command(argument, blocks, false),
-            buffer.as_flattened_mut(),
-        )
+        .read_data(&transfer, buffer.as_flattened_mut())
         .map_err(BlockTransferError::Host)?;
     if r1[0] & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status { status: r1[0] });
+        return Err(BlockTransferError::Status {
+            command: transfer.index,
+            status: r1[0],
+        });
     }
     Ok(())
 }
@@ -884,7 +1003,9 @@ pub fn read_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
 ///
 /// # Errors
 ///
-/// As [`read_blocks`].
+/// As [`read_blocks`], with [`HostController::write_data`] in place of `read_data`; and after the
+/// data, [`BlockTransferError::Host`] if `CMD13` fails, or [`BlockTransferError::Status`] if the
+/// status it returns reports an error.
 pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     host: &mut HostController<R, D>,
     card: &Card,
@@ -892,11 +1013,15 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     buffer: &[[u8; BLOCK_BYTES]],
 ) -> Result<(), BlockTransferError> {
     let (blocks, argument) = check(buffer.len(), card, logical_block_address)?;
+    let transfer = data_command(argument, blocks, true);
     let r1 = host
-        .write_data(&data_command(argument, blocks, true), buffer.as_flattened())
+        .write_data(&transfer, buffer.as_flattened())
         .map_err(BlockTransferError::Host)?;
     if r1[0] & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status { status: r1[0] });
+        return Err(BlockTransferError::Status {
+            command: transfer.index,
+            status: r1[0],
+        });
     }
     // The card has the data; ask whether it took it (a write error is reported in the status
     // after the transfer, not in the R1 that started it).
@@ -908,7 +1033,10 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         ))
         .map_err(BlockTransferError::Host)?[0];
     if status & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status { status });
+        return Err(BlockTransferError::Status {
+            command: command::SEND_STATUS,
+            status,
+        });
     }
     Ok(())
 }
@@ -994,8 +1122,14 @@ mod tests {
         let most = (u32::MAX / BLOCK_BYTES as u32) as usize;
         assert_eq!(most, 8_388_607);
         assert_eq!(check(most, &huge, 0), Ok((most as u32, 0)));
-        assert_eq!(check(most + 1, &huge, 0), Err(BlockTransferError::Range));
-        assert_eq!(check(most + 2, &huge, 0), Err(BlockTransferError::Range));
+        assert_eq!(
+            check(most + 1, &huge, 0),
+            Err(BlockTransferError::TooManyBlocks { blocks: most + 1 })
+        );
+        assert_eq!(
+            check(most + 2, &huge, 0),
+            Err(BlockTransferError::TooManyBlocks { blocks: most + 2 })
+        );
         assert_eq!(check(512, &huge, 0), Ok((512, 0)));
     }
 
@@ -1021,6 +1155,49 @@ mod tests {
         assert_eq!(bytes.block_address_argument(last + 1), None);
         assert_eq!(bytes.block_address_argument(1 << 55), None);
         assert_eq!(bytes.block_address_argument(u64::MAX), None);
-        assert_eq!(check(1, &bytes, last + 1), Err(BlockTransferError::Range));
+        assert_eq!(
+            check(1, &bytes, last + 1),
+            Err(BlockTransferError::PastCommandArgument {
+                logical_block_address: last + 1,
+                blocks: 1
+            })
+        );
+    }
+
+    /// A range past the card's last block is out of range; a range on the card past what the
+    /// command's argument reaches is refused for that. A byte-addressed card may report up to
+    /// 2^27 blocks (`READ_BL_LEN` up to 15), more than the 2^23 a 32-bit byte address reaches.
+    #[test]
+    fn a_range_past_the_card_and_a_range_past_the_command_argument_are_told_apart() {
+        let limit = (1u64 << 32) / BLOCK_BYTES as u64;
+        let bytes = card(1 << 27, false);
+        assert_eq!(check(2, &bytes, limit - 2), Ok((2, u32::MAX - 1023)));
+        for (first, count) in [(limit - 1, 2), (limit, 1), ((1 << 27) - 1, 1)] {
+            assert_eq!(
+                check(count, &bytes, first),
+                Err(BlockTransferError::PastCommandArgument {
+                    logical_block_address: first,
+                    blocks: count
+                })
+            );
+        }
+        for (first, count) in [((1 << 27) - 1, 2), (1 << 27, 1), (u64::MAX, 1)] {
+            assert_eq!(
+                check(count, &bytes, first),
+                Err(BlockTransferError::OutOfRange {
+                    logical_block_address: first,
+                    blocks: count
+                })
+            );
+        }
+        let blocks = card(1 << 33, true);
+        assert_eq!(check(1, &blocks, u64::from(u32::MAX)), Ok((1, u32::MAX)));
+        assert_eq!(
+            check(2, &blocks, u64::from(u32::MAX)),
+            Err(BlockTransferError::PastCommandArgument {
+                logical_block_address: u64::from(u32::MAX),
+                blocks: 2
+            })
+        );
     }
 }

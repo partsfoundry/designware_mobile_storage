@@ -31,7 +31,7 @@ fn a_queue_step_never_overruns_the_queue_or_the_buffer() {
 }
 
 /// Falsification: replayable `falsifications/proofs.an_admitted_range_is_inside_the_card_and_the_command_argument.patch`
-/// A range the driver admits is inside the card and inside what the command's 32-bit address
+/// A range the driver admits is inside the card and inside what the command's 32-bit argument
 /// can name.
 ///
 #[kani::proof]
@@ -504,7 +504,7 @@ fn sending_a_command_is_total_against_any_controller() {
                 assert!(response[1] == 0 && response[2] == 0 && response[3] == 0);
             }
         }
-        Err(Error::Busy) => {}
+        Err(Error::BusyBeforeCommand { command: index }) => assert!(index == command.index),
         Err(Error::CommandNotTaken { command: index } | Error::NoResponse { command: index }) => {
             assert!(index == command.index);
         }
@@ -591,7 +591,15 @@ fn a_queue_transfer_stays_inside_its_buffer() {
     } else {
         host.read_data(&command, &mut buffer[..length])
     };
-    assert!(result != Err(Error::BufferSize));
+    assert!(!matches!(
+        result,
+        Err(Error::UnexpectedDataPhase { .. }
+            | Error::NoDataPhase { .. }
+            | Error::WrongDirection { .. }
+            | Error::BufferLength { .. }
+            | Error::PartialWord { .. }
+            | Error::RegionTooSmall { .. })
+    ));
 }
 
 /// **The adversarial window, watching for a stop**: every read is the solver's, as in

@@ -10,11 +10,11 @@ the controller ends in an error with no automatic stop reported.
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -802,7 +802,6 @@
+@@ -1196,7 +1196,6 @@
                  & registers::RAW_INTERRUPT_AUTOMATIC_COMMAND_DONE
                  == 0
          {
 -            let _ = self.start_command(&Command::new(STOP_TRANSMISSION, 0, Response::R1b));
-             let _ = self.wait_not_busy();
-             let _ = self.reset_queue();
-         }
+             let _ = self.wait_not_busy(Error::BusyAfterCommand {
+                 command: STOP_TRANSMISSION,
+             });

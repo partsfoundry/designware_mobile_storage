@@ -603,7 +603,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::BUS_MODE_REGISTER) & registers::BUS_MODE_SOFTWARE_RESET == 0
         }) {
-            return Err(Error::ResetStuck {
+            return Err(Error::BusModeResetStuck {
                 last_read: self.registers.read(registers::BUS_MODE_REGISTER),
             });
         }
@@ -755,9 +755,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             & (registers::CONTROL_DIRECT_MEMORY_ACCESS_RESET | registers::CONTROL_QUEUE_RESET)
             != 0
         {
-            Err(Error::ResetStuck { last_read: control })
+            Err(Error::ControlResetStuck { last_read: control })
         } else {
-            Err(Error::ResetStuck {
+            Err(Error::BusModeResetStuck {
                 last_read: self.registers.read(registers::BUS_MODE_REGISTER),
             })
         }
@@ -1103,13 +1103,20 @@ mod tests {
         assert_eq!(back, full);
         h.registers_mut().commands.clear();
         let mut big = vec![0u8; 17 * 512];
+        let too_small = |command| {
+            Err(BlockTransferError::Host(Error::RegionTooSmall {
+                command,
+                data_bytes: 17 * 512,
+                capacity_bytes: 16 * 512,
+            }))
+        };
         assert_eq!(
             sd::read_blocks(&mut h, &card, 0, big.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::BufferSize))
+            too_small(18)
         );
         assert_eq!(
             sd::write_blocks(&mut h, &card, 0, big.as_chunks().0),
-            Err(BlockTransferError::Host(Error::BufferSize))
+            too_small(25)
         );
         assert!(h.registers_mut().commands.is_empty());
     }
@@ -1348,24 +1355,33 @@ mod tests {
     #[test]
     fn an_internal_direct_memory_access_reset_that_never_clears_is_reported_with_its_register() {
         type Hold = fn(&mut SimulatedHostController);
-        type Word = fn(u32) -> bool;
+        type Word = fn(&Error) -> bool;
         // Whether the read command reached the card: a stuck arming reset stops before it.
         let sent = [false, true, true];
         let cases: [(Hold, Word); 3] = [
             (
                 |s| s.bus_mode_resets_cleared = Some(0),
-                |w| w == registers::BUS_MODE_SOFTWARE_RESET,
+                |e| {
+                    *e == Error::BusModeResetStuck {
+                        last_read: registers::BUS_MODE_SOFTWARE_RESET,
+                    }
+                },
             ),
             (
                 |s| s.bus_mode_resets_cleared = Some(1),
-                |w| w == registers::BUS_MODE_SOFTWARE_RESET,
+                |e| {
+                    *e == Error::BusModeResetStuck {
+                        last_read: registers::BUS_MODE_SOFTWARE_RESET,
+                    }
+                },
             ),
             (
                 |s| s.control_resets_cleared = Some(1),
-                |w| {
-                    w & (registers::CONTROL_DIRECT_MEMORY_ACCESS_RESET
-                        | registers::CONTROL_QUEUE_RESET)
-                        != 0
+                |e| {
+                    matches!(e, Error::ControlResetStuck { last_read: w }
+                        if w & (registers::CONTROL_DIRECT_MEMORY_ACCESS_RESET
+                            | registers::CONTROL_QUEUE_RESET)
+                            != 0)
                 },
             ),
         ];
@@ -1376,9 +1392,7 @@ mod tests {
             h.registers_mut().commands.clear();
             let mut block = [0u8; 512];
             match sd::read_blocks(&mut h, &card, 7, block.as_chunks_mut().0) {
-                Err(BlockTransferError::Host(Error::ResetStuck { last_read: w })) => {
-                    assert!(word(w), "{w:#x}");
-                }
+                Err(BlockTransferError::Host(e)) => assert!(word(&e), "{e:?}"),
                 other => panic!("{other:?}"),
             }
             assert_eq!(h.registers_mut().commands.iter().any(|c| c.0 == 17), sent);
@@ -1409,7 +1423,7 @@ mod tests {
             let mut block = [0u8; 512];
             assert!(matches!(
                 sd::read_blocks(&mut h, &card, 7, block.as_chunks_mut().0),
-                Err(BlockTransferError::Host(Error::ResetStuck { .. }))
+                Err(BlockTransferError::Host(Error::ControlResetStuck { .. }))
             ));
             assert_eq!(memory.handles(), 3);
             if clears_later {

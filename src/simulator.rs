@@ -231,6 +231,9 @@ pub struct SimulatedHostController {
     pub fail_next_read_timeout: bool,
     /// The card holds `DAT0` low forever.
     pub busy_forever: bool,
+    /// The card holds `DAT0` low forever once it has the data of a write: it never finishes
+    /// programming.
+    pub programming_never_ends: bool,
     /// How many `RINTSTS` reads pass before a command's answer (`CD`, `RTO`, the response words)
     /// lands, as on silicon, where the command takes time on the wire.
     pub late_answer: u32,
@@ -365,6 +368,7 @@ impl SimulatedHostController {
             clock_updates_taken: None,
             fail_next_read_timeout: false,
             busy_forever: false,
+            programming_never_ends: false,
             late_answer: 0,
             answer_pending: None,
             stall_after: None,
@@ -750,7 +754,11 @@ impl SimulatedHostController {
                         }
                     }
                 }
-                self.busy_reads = 2;
+                self.busy_reads = if self.programming_never_ends {
+                    u32::MAX
+                } else {
+                    2
+                };
                 self.end(&t);
                 return;
             }
