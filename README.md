@@ -305,7 +305,7 @@ back, and never releases it under a controller that may still write it.
 - A clock that never passes a deadline hangs the wait on it. The trait promises microseconds, and
   the driver has no other way to tell a slow controller from a dead one.
 - The block harnesses move one block, and through the IDMAC only. The proof of the polled path's FIFO
-  loop covers data phases of 16 bytes or less, because the solver could not finish a 512-byte block. The host tests move whole blocks and multi-block transfers both ways, with 32- and
+  loop covers data phases of 16 bytes or less, because the solver could not finish a 512-byte block. The host tests move whole blocks and multi-block transfers when reading and when writing, with 32- and
   48-word FIFOs and a confused fill count.
 - The proofs show that identification walks the card state machine in order. Nothing proves that it
   reads the right capacity or tells SD from SD High Capacity (SDHC). The host tests check that.
