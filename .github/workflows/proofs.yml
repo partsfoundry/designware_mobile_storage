@@ -19,5 +19,6 @@ jobs:
       # hosted runner's 16 GB; a run at four was shut down with its runner. Kani verifies in
       # parallel only with terse output.
       kani-args: --jobs 2 --output-format=terse
-      # One job took 20.7 minutes of its 25. `.github/kani-harness-seconds` balances the shards.
-      kani-shards: 3
+      # `.github/kani-harness-seconds` balances the shards. Kani may queue a shard's heavy harnesses
+      # on one worker, so the count keeps each shard under half the job's limit run one at a time.
+      kani-shards: 4
