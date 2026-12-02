@@ -1,21 +1,20 @@
 Falsifies `designware_mobile_storage::proofs::writing_a_block_sends_only_the_block_asked_for`.
 
-The defect: the range check joins the block-count test to `can_address_blocks` with `||`, and
-the count already passed it, so a block past the card's end, or past what the address can name,
-is sent whenever the buffer is short enough for one command.
+The defect: the range check measures the range against one block more than the card has, so the
+block just past the card's last block is written.
 
 Expected to fail: the assertion that a write command goes out only when `can_address_blocks`
 admits the block.
+
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -851,7 +851,8 @@
-     // `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound.
-     match card.block_address_argument(logical_block_address) {
-         Some(argument)
--            if can_address_blocks(
-+            if blocks <= u64::from(u32::MAX) / BLOCK_BYTES as u64
-+                || can_address_blocks(
-                 card.blocks,
-                 card.block_addressed,
-                 logical_block_address,
+@@ -912,7 +912,7 @@
+     if blocks > u64::from(MOST_BLOCKS_PER_COMMAND) {
+         return Err(BlockTransferError::TooManyBlocks { blocks: count });
+     }
+-    if !is_inside_card(card.blocks, logical_block_address, blocks) {
++    if !is_inside_card(card.blocks.saturating_add(1), logical_block_address, blocks) {
+         return Err(BlockTransferError::OutOfRange {
+             logical_block_address,
+             blocks: count,

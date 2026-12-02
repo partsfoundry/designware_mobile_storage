@@ -81,10 +81,17 @@ pub trait RegisterWindowAndClock {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// A reset bit in `CONTROL_REGISTER` or `BUS_MODE_REGISTER` did not clear.
+    /// A reset bit in `CONTROL_REGISTER` (the controller's, the FIFO's or the DMA interface's)
+    /// did not clear.
     #[non_exhaustive]
-    ResetStuck {
-        /// The register word last read, with the reset bit still set.
+    ControlResetStuck {
+        /// The `CONTROL_REGISTER` word last read, with the reset bit still set.
+        last_read: u32,
+    },
+    /// The IDMAC's software reset bit in `BUS_MODE_REGISTER` did not clear.
+    #[non_exhaustive]
+    BusModeResetStuck {
+        /// The `BUS_MODE_REGISTER` word last read, with the reset bit still set.
         last_read: u32,
     },
     /// The controller did not take a clock update (the start bit stayed set).
@@ -161,7 +168,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// The bytes the data phase moves.
-        expected_bytes: u32,
+        data_bytes: u32,
         /// The bytes the buffer holds.
         buffer_bytes: usize,
     },
@@ -171,7 +178,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// The bytes the data phase moves.
-        bytes: u32,
+        data_bytes: u32,
     },
     /// The data phase is larger than the IDMAC region's data pages.
     #[non_exhaustive]
@@ -179,7 +186,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// The bytes the data phase moves.
-        bytes: u32,
+        data_bytes: u32,
         /// The bytes the region's data pages hold.
         capacity_bytes: u32,
     },
@@ -198,9 +205,13 @@ pub enum Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::ResetStuck { last_read } => {
-                write!(f, "a reset bit did not clear (read {last_read:#x})")
+            Self::ControlResetStuck { last_read } => {
+                write!(f, "a control reset bit did not clear (read {last_read:#x})")
             }
+            Self::BusModeResetStuck { last_read } => write!(
+                f,
+                "the internal DMA controller's reset bit did not clear (read {last_read:#x})"
+            ),
             Self::ClockUpdate => f.write_str("the controller did not take a clock update"),
             Self::CommandNotTaken { command } => write!(f, "command {command} was not taken"),
             Self::CommandTimeout { command, status } => {
@@ -236,23 +247,26 @@ impl core::fmt::Display for Error {
             }
             Self::BufferLength {
                 command,
-                expected_bytes,
+                data_bytes,
                 buffer_bytes,
             } => write!(
                 f,
-                "the data phase of command {command} moves {expected_bytes} bytes, not {buffer_bytes}"
+                "the data phase of command {command} moves {data_bytes} bytes, not {buffer_bytes}"
             ),
-            Self::PartialWord { command, bytes } => write!(
+            Self::PartialWord {
+                command,
+                data_bytes,
+            } => write!(
                 f,
-                "the data phase of command {command} moves {bytes} bytes, not whole words"
+                "the data phase of command {command} moves {data_bytes} bytes, not whole words"
             ),
             Self::RegionTooSmall {
                 command,
-                bytes,
+                data_bytes,
                 capacity_bytes,
             } => write!(
                 f,
-                "the data phase of command {command} moves {bytes} bytes, more than the {capacity_bytes} the region holds"
+                "the data phase of command {command} moves {data_bytes} bytes, more than the {capacity_bytes} the region holds"
             ),
             Self::Busy => f.write_str("the card stayed busy past the deadline"),
             Self::DirectMemoryAccess { command, status } => write!(
@@ -625,9 +639,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Dropping and leaking
     ///
-    /// If the last transfer could not stop the IDMAC (it reported [`Error::ResetStuck`]), this
-    /// stops it again first. If that clears, the region is released with the controller. If it
-    /// does not, the region is leaked (`core::mem::forget`) rather than released under a
+    /// If the last transfer could not stop the IDMAC (it reported [`Error::ControlResetStuck`] or
+    /// [`Error::BusModeResetStuck`]), this stops it again first. If that clears, the region is
+    /// released with the controller. If it does not, the region is leaked (`core::mem::forget`) rather than released under a
     /// controller that may still write it, and the window still comes back. Dropping the
     /// controller does the same without the second stop: a region the IDMAC may still reach is
     /// leaked. Leaking the controller itself leaks the region with it, which is sound for the same
@@ -684,8 +698,8 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// [`Error::ResetStuck`] if a reset bit does not clear: the `CONTROL_REGISTER` word, or the
-    /// `BUS_MODE_REGISTER` word for the IDMAC's reset.
+    /// - [`Error::ControlResetStuck`] if a reset bit in `CONTROL_REGISTER` does not clear.
+    /// - [`Error::BusModeResetStuck`] if the IDMAC's reset bit does not clear.
     pub fn reset(&mut self) -> Result<(), Error> {
         self.registers.write(registers::CLOCK_ENABLE_REGISTER, 0);
         let control = self.registers.read(registers::CONTROL_REGISTER)
@@ -699,7 +713,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::CONTROL_REGISTER) & registers::CONTROL_ALL_RESETS_MASK == 0
         }) {
-            return Err(Error::ResetStuck {
+            return Err(Error::ControlResetStuck {
                 last_read: self.registers.read(registers::CONTROL_REGISTER),
             });
         }
@@ -743,7 +757,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::BUS_MODE_REGISTER) & registers::BUS_MODE_SOFTWARE_RESET == 0
         }) {
-            return Err(Error::ResetStuck {
+            return Err(Error::BusModeResetStuck {
                 last_read: self.registers.read(registers::BUS_MODE_REGISTER),
             });
         }
@@ -784,8 +798,8 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// [`Error::ClockUpdate`] if the controller does not take either update; no buffer error is
-    /// returned. A target no divider reaches runs at the slowest the controller has.
+    /// [`Error::ClockUpdate`] if the controller does not take either update. A target no divider
+    /// reaches runs at the slowest the controller has.
     pub fn set_clock(&mut self, hertz: u32) -> Result<u32, Error> {
         let divider = clock_divider(self.base_hertz, hertz).unwrap_or(255);
         self.registers.write(registers::CLOCK_ENABLE_REGISTER, 0);
@@ -859,7 +873,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !self.is_condition_met_within(self.deadlines.command_microseconds, |window| {
             window.read(registers::CONTROL_REGISTER) & registers::CONTROL_QUEUE_RESET == 0
         }) {
-            return Err(Error::ResetStuck {
+            return Err(Error::ControlResetStuck {
                 last_read: self.registers.read(registers::CONTROL_REGISTER),
             });
         }
@@ -924,8 +938,10 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// Any of the command-phase errors, and [`Error::UnexpectedDataPhase`] if `command` has a data
-    /// phase.
+    /// - [`Error::UnexpectedDataPhase`] if `command` has a data phase, before anything is sent.
+    /// - [`Error::Busy`] if the card holds `DAT0` busy past the deadline before the command.
+    /// - [`Error::CommandNotTaken`], [`Error::CommandTimeout`], [`Error::NoResponse`] or
+    ///   [`Error::BadResponse`] from the command phase.
     pub fn send_command(&mut self, command: &Command) -> Result<[u32; 4], Error> {
         if command.data.is_some() {
             return Err(Error::UnexpectedDataPhase {
@@ -941,12 +957,28 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// Before anything is sent: [`Error::NoDataPhase`], [`Error::WrongDirection`] for a write
-    /// command, [`Error::BufferLength`], [`Error::PartialWord`], and through the IDMAC
-    /// [`Error::RegionTooSmall`]. Then any command-phase error;
-    /// [`Error::Data`], [`Error::DirectMemoryAccess`] or [`Error::DataTimeout`] from the data
-    /// phase. After such an error on a multi-block command, the card has been sent `CMD12`, so it
-    /// is back in the transfer state for the next command.
+    /// Before anything is sent:
+    ///
+    /// - [`Error::NoDataPhase`] if `command` has no data phase.
+    /// - [`Error::WrongDirection`] if it is a write command.
+    /// - [`Error::BufferLength`] if `buffer` is not the length of its data phase.
+    /// - [`Error::PartialWord`] if the data phase is not a whole number of words.
+    /// - [`Error::RegionTooSmall`], through the IDMAC, if the data phase is larger than the
+    ///   region's data pages.
+    ///
+    /// Then, before the command:
+    ///
+    /// - [`Error::Busy`] if the card holds `DAT0` busy past the deadline.
+    /// - [`Error::ControlResetStuck`] if the FIFO's reset does not clear.
+    /// - [`Error::BusModeResetStuck`], through the IDMAC, if its reset does not clear when it is
+    ///   armed.
+    ///
+    /// Then [`Error::CommandNotTaken`], [`Error::CommandTimeout`], [`Error::NoResponse`] or
+    /// [`Error::BadResponse`] from the command phase; [`Error::Data`], [`Error::DataTimeout`] or
+    /// [`Error::DirectMemoryAccess`] from the data phase; and, through the IDMAC,
+    /// [`Error::ControlResetStuck`] or [`Error::BusModeResetStuck`] if stopping it afterwards does
+    /// not clear. After a data-phase error on a multi-block command, the card has been sent
+    /// `CMD12`, so it is back in the transfer state for the next command.
     pub fn read_data(&mut self, command: &Command, buffer: &mut [u8]) -> Result<[u32; 4], Error> {
         let result = self.read_data_phase(command, buffer);
         self.stopped_after_failure(command, result)
@@ -960,7 +992,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             if d.total_bytes() > engine.capacity() {
                 return Err(Error::RegionTooSmall {
                     command: command.index,
-                    bytes: d.total_bytes(),
+                    data_bytes: d.total_bytes(),
                     capacity_bytes: engine.capacity(),
                 });
             }
@@ -998,7 +1030,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// As [`HostController::read_data`].
+    /// As [`HostController::read_data`], except that [`Error::WrongDirection`] means `command` is a
+    /// read command; and after the data phase, [`Error::Busy`] if the card holds `DAT0` busy past
+    /// the deadline while it programs the data.
     pub fn write_data(&mut self, command: &Command, buffer: &[u8]) -> Result<[u32; 4], Error> {
         let result = self.write_data_phase(command, buffer);
         self.stopped_after_failure(command, result)
@@ -1012,7 +1046,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             if d.total_bytes() > engine.capacity() {
                 return Err(Error::RegionTooSmall {
                     command: command.index,
-                    bytes: d.total_bytes(),
+                    data_bytes: d.total_bytes(),
                     capacity_bytes: engine.capacity(),
                 });
             }
@@ -1161,14 +1195,14 @@ fn data_phase(command: &Command, is_write: bool, buffer_bytes: usize) -> Result<
     if buffer_bytes as u64 != u64::from(d.total_bytes()) {
         return Err(Error::BufferLength {
             command: command_index,
-            expected_bytes: d.total_bytes(),
+            data_bytes: d.total_bytes(),
             buffer_bytes,
         });
     }
     if !d.total_bytes().is_multiple_of(4) {
         return Err(Error::PartialWord {
             command: command_index,
-            bytes: d.total_bytes(),
+            data_bytes: d.total_bytes(),
         });
     }
     Ok(d)
@@ -1421,7 +1455,7 @@ mod tests {
         let mut h = take(simulator);
         assert_eq!(
             h.reset(),
-            Err(Error::ResetStuck {
+            Err(Error::ControlResetStuck {
                 last_read: registers::CONTROL_ALL_RESETS_MASK
             })
         );
@@ -1565,7 +1599,7 @@ mod tests {
         h.registers_mut().reset_stuck = true;
         assert!(matches!(
             sd::read_blocks(&mut h, &card, 1, block.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::ResetStuck { .. }))
+            Err(BlockTransferError::Host(Error::ControlResetStuck { .. }))
         ));
     }
 
@@ -1612,7 +1646,7 @@ mod tests {
             h.read_data(&read, &mut buffer),
             Err(Error::BufferLength {
                 command: 17,
-                expected_bytes: 512,
+                data_bytes: 512,
                 buffer_bytes: 1024
             })
         );
@@ -1624,7 +1658,7 @@ mod tests {
             h.write_data(&write, &buffer),
             Err(Error::BufferLength {
                 command: WRITE_BLOCK,
-                expected_bytes: 512,
+                data_bytes: 512,
                 buffer_bytes: 1024
             })
         );
@@ -1638,7 +1672,7 @@ mod tests {
             h.read_data(&partial, &mut buffer[..6]),
             Err(Error::PartialWord {
                 command: 17,
-                bytes: 6
+                data_bytes: 6
             })
         );
         assert!(h.into_registers().commands.is_empty());
@@ -1906,7 +1940,7 @@ mod tests {
         let mut h = take(simulator);
         assert_eq!(
             h.reset(),
-            Err(Error::ResetStuck {
+            Err(Error::BusModeResetStuck {
                 last_read: registers::BUS_MODE_SOFTWARE_RESET
             })
         );

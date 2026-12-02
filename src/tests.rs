@@ -947,8 +947,12 @@ fn text(e: impl core::fmt::Display) -> std::string::String {
 fn every_controller_error_displays_its_sentence() {
     let host_errors = [
         (
-            Error::ResetStuck { last_read: 0x7 },
-            "a reset bit did not clear (read 0x7)",
+            Error::ControlResetStuck { last_read: 0x7 },
+            "a control reset bit did not clear (read 0x7)",
+        ),
+        (
+            Error::BusModeResetStuck { last_read: 0x1 },
+            "the internal DMA controller's reset bit did not clear (read 0x1)",
         ),
         (
             Error::ClockUpdate,
@@ -1006,7 +1010,7 @@ fn every_controller_error_displays_its_sentence() {
         (
             Error::BufferLength {
                 command: 17,
-                expected_bytes: 512,
+                data_bytes: 512,
                 buffer_bytes: 1024,
             },
             "the data phase of command 17 moves 512 bytes, not 1024",
@@ -1014,14 +1018,14 @@ fn every_controller_error_displays_its_sentence() {
         (
             Error::PartialWord {
                 command: 17,
-                bytes: 6,
+                data_bytes: 6,
             },
             "the data phase of command 17 moves 6 bytes, not whole words",
         ),
         (
             Error::RegionTooSmall {
                 command: 18,
-                bytes: 8704,
+                data_bytes: 8704,
                 capacity_bytes: 8192,
             },
             "the data phase of command 18 moves 8704 bytes, more than the 8192 the region holds",
@@ -1082,7 +1086,7 @@ fn every_region_refusal_displays_its_sentence() {
 fn every_card_error_displays_its_sentence() {
     let initialization_errors = [
         (
-            InitializationError::Controller(Error::ResetStuck { last_read: 1 }),
+            InitializationError::Controller(Error::ControlResetStuck { last_read: 1 }),
             "the controller would not start",
         ),
         (
@@ -1142,14 +1146,28 @@ fn every_card_error_displays_its_sentence() {
         (BlockTransferError::NoBlocks, "the buffer holds no block"),
         (
             BlockTransferError::TooManyBlocks { blocks: 8_388_608 },
-            "8388608 blocks are more than one command moves",
+            "8388608 blocks are more than the 8388607 one command moves",
         ),
         (
             BlockTransferError::OutOfRange {
                 logical_block_address: 8192,
                 blocks: 2,
             },
-            "2 blocks from block 8192 run past what the card addresses",
+            "the range of 2 blocks from block 8192 runs past the card's last block",
+        ),
+        (
+            BlockTransferError::OutOfRange {
+                logical_block_address: 8192,
+                blocks: 1,
+            },
+            "the range of 1 block from block 8192 runs past the card's last block",
+        ),
+        (
+            BlockTransferError::PastCommandAddress {
+                logical_block_address: 8_388_608,
+                blocks: 3,
+            },
+            "the range of 3 blocks from block 8388608 runs past what a 32-bit command address reaches",
         ),
         (BlockTransferError::Host(Error::Busy), "the transfer failed"),
         (

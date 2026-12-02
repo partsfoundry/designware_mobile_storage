@@ -29,10 +29,13 @@ sentence beside it.
   message, so a report that walks the chain prints each line once.
 - Breaking: each refusal of a buffer or a command has its own variant, with named fields, under
   the same rule. `Error::BufferSize` becomes `UnexpectedDataPhase`, `NoDataPhase`,
-  `WrongDirection`, `BufferLength { expected_bytes, buffer_bytes }`, `PartialWord { bytes }` and
-  `RegionTooSmall { bytes, capacity_bytes }`, each naming its `command`.
-  `BlockTransferError::Range` becomes `NoBlocks`, `TooManyBlocks { blocks }` and
-  `OutOfRange { logical_block_address, blocks }`.
+  `WrongDirection`, `BufferLength { data_bytes, buffer_bytes }`, `PartialWord { data_bytes }` and
+  `RegionTooSmall { data_bytes, capacity_bytes }`, each naming its `command`.
+  `BlockTransferError::Range` becomes `NoBlocks`, `TooManyBlocks { blocks }`,
+  `OutOfRange { logical_block_address, blocks }` for a range past the card's last block, and
+  `PastCommandAddress { logical_block_address, blocks }` for a range on the card past what the
+  32-bit command address reaches. `Error::ResetStuck` becomes `ControlResetStuck` and
+  `BusModeResetStuck`, by the register whose reset bit stayed set.
 - Breaking: `HostController::new` returns `NewControllerError`, which holds the width field and
   hands the register window back through `into_inner`. `Error::QueueWidth` and
   `HostController::new_returning_window` are gone.

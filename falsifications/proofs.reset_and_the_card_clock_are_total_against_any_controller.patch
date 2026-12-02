@@ -8,9 +8,9 @@ Expected to fail: `assert!(hertz <= target || hertz == slowest)`, at a target be
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -387,7 +387,7 @@
-     /// [`Error::ClockUpdate`] if the controller does not take either update; no buffer error is
-     /// returned. A target no divider reaches runs at the slowest the controller has.
+@@ -801,7 +801,7 @@
+     /// [`Error::ClockUpdate`] if the controller does not take either update. A target no divider
+     /// reaches runs at the slowest the controller has.
      pub fn set_clock(&mut self, hertz: u32) -> Result<u32, Error> {
 -        let divider = clock_divider(self.base_hertz, hertz).unwrap_or(255);
 +        let divider = clock_divider(self.base_hertz, hertz).unwrap_or(0);
