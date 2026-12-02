@@ -108,7 +108,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// `RINTSTS`, the raw interrupt status.
-        status: u32,
+        raw_interrupt_status: u32,
     },
     /// No card answered (`RTO`).
     #[non_exhaustive]
@@ -122,7 +122,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// `RINTSTS`, the raw interrupt status.
-        status: u32,
+        raw_interrupt_status: u32,
     },
     /// The data phase failed.
     #[non_exhaustive]
@@ -130,7 +130,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// `RINTSTS`, the raw interrupt status.
-        status: u32,
+        raw_interrupt_status: u32,
     },
     /// The data phase did not finish.
     #[non_exhaustive]
@@ -138,7 +138,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// `RINTSTS`, the raw interrupt status.
-        status: u32,
+        raw_interrupt_status: u32,
         /// The bytes the data phase still owed.
         bytes_owed: u32,
     },
@@ -210,7 +210,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// `IDSTS`, the IDMAC's status.
-        status: u32,
+        internal_direct_memory_access_status: u32,
     },
 }
 
@@ -226,29 +226,41 @@ impl core::fmt::Display for Error {
             ),
             Self::ClockUpdate => f.write_str("the controller did not take a clock update"),
             Self::CommandNotTaken { command } => write!(f, "command {command} was not taken"),
-            Self::CommandTimeout { command, status } => {
-                write!(f, "command {command} timed out (status {status:#x})")
-            }
-            Self::NoResponse { command } => write!(f, "no card answered command {command}"),
-            Self::BadResponse { command, status } => {
+            Self::CommandTimeout {
+                command,
+                raw_interrupt_status,
+            } => {
                 write!(
                     f,
-                    "command {command} got a bad response (status {status:#x})"
+                    "command {command} timed out (status {raw_interrupt_status:#x})"
                 )
             }
-            Self::Data { command, status } => {
+            Self::NoResponse { command } => write!(f, "no card answered command {command}"),
+            Self::BadResponse {
+                command,
+                raw_interrupt_status,
+            } => {
                 write!(
                     f,
-                    "the data phase of command {command} failed (status {status:#x})"
+                    "command {command} got a bad response (status {raw_interrupt_status:#x})"
+                )
+            }
+            Self::Data {
+                command,
+                raw_interrupt_status,
+            } => {
+                write!(
+                    f,
+                    "the data phase of command {command} failed (status {raw_interrupt_status:#x})"
                 )
             }
             Self::DataTimeout {
                 command,
-                status,
+                raw_interrupt_status,
                 bytes_owed,
             } => write!(
                 f,
-                "the data phase of command {command} timed out (status {status:#x}, {bytes_owed} bytes owed)"
+                "the data phase of command {command} timed out (status {raw_interrupt_status:#x}, {bytes_owed} bytes owed)"
             ),
             Self::UnexpectedDataPhase { command } => {
                 write!(f, "command {command} has a data phase")
@@ -288,9 +300,12 @@ impl core::fmt::Display for Error {
                 f,
                 "the card stayed busy past the deadline after command {command}"
             ),
-            Self::DirectMemoryAccess { command, status } => write!(
+            Self::DirectMemoryAccess {
+                command,
+                internal_direct_memory_access_status,
+            } => write!(
                 f,
-                "the internal DMA controller stopped during command {command} (status {status:#x})"
+                "the internal DMA controller stopped during command {command} (status {internal_direct_memory_access_status:#x})"
             ),
         }
     }
@@ -925,7 +940,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         }) {
             return Err(Error::CommandTimeout {
                 command: command.index,
-                status,
+                raw_interrupt_status: status,
             });
         }
         if status & registers::RAW_INTERRUPT_RESPONSE_TIMEOUT != 0 {
@@ -940,7 +955,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         {
             return Err(Error::BadResponse {
                 command: command.index,
-                status,
+                raw_interrupt_status: status,
             });
         }
         Ok(if command.response.is_long() {
@@ -1135,7 +1150,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !ok {
             return Err(Error::DataTimeout {
                 command: index,
-                status: raw_interrupt_status,
+                raw_interrupt_status,
                 bytes_owed: owed,
             });
         }
@@ -1164,7 +1179,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         if !ok {
             return Err(Error::DataTimeout {
                 command: command.index,
-                status: raw_interrupt_status,
+                raw_interrupt_status,
                 bytes_owed: 0,
             });
         }
@@ -1243,12 +1258,12 @@ fn data_phase_failure(index: u8, raw_interrupt_status: u32, owed: u32) -> Result
     if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_ERROR_MASK != 0 {
         Err(Error::Data {
             command: index,
-            status: raw_interrupt_status,
+            raw_interrupt_status,
         })
     } else if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_TIMEOUT_MASK != 0 {
         Err(Error::DataTimeout {
             command: index,
-            status: raw_interrupt_status,
+            raw_interrupt_status,
             bytes_owed: owed,
         })
     } else {

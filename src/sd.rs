@@ -184,7 +184,7 @@ pub enum InitializationError {
         /// The command's index.
         command: u8,
         /// The card status the R1 response carried.
-        status: u32,
+        card_status: u32,
     },
     /// The controller did not take the change to the transfer clock.
     TransferClock(Error),
@@ -213,8 +213,14 @@ impl core::fmt::Display for InitializationError {
             Self::Configure { command, .. } => {
                 write!(f, "CMD{command} failed during configuration")
             }
-            Self::Status { command, status } => {
-                write!(f, "CMD{command} reported a card error (status {status:#x})")
+            Self::Status {
+                command,
+                card_status,
+            } => {
+                write!(
+                    f,
+                    "CMD{command} reported a card error (status {card_status:#x})"
+                )
             }
             Self::TransferClock(_) => f.write_str("the transfer clock would not start"),
         }
@@ -362,7 +368,7 @@ fn r1_ok(index: u8, r1: u32) -> Result<(), InitializationError> {
     if r1 & R1_ERROR_MASK != 0 {
         Err(InitializationError::Status {
             command: index,
-            status: r1,
+            card_status: r1,
         })
     } else {
         Ok(())
@@ -780,7 +786,7 @@ pub enum BlockTransferError {
         /// The index of the command whose response carried the status.
         command: u8,
         /// The card status in that command's R1 response.
-        status: u32,
+        card_status: u32,
     },
 }
 
@@ -809,8 +815,14 @@ impl core::fmt::Display for BlockTransferError {
                 BlockCount(*blocks)
             ),
             Self::Host(_) => f.write_str("the transfer failed"),
-            Self::Status { command, status } => {
-                write!(f, "CMD{command} reported a card error (status {status:#x})")
+            Self::Status {
+                command,
+                card_status,
+            } => {
+                write!(
+                    f,
+                    "CMD{command} reported a card error (status {card_status:#x})"
+                )
             }
         }
     }
@@ -992,7 +1004,7 @@ pub fn read_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     if r1[0] & R1_ERROR_MASK != 0 {
         return Err(BlockTransferError::Status {
             command: transfer.index,
-            status: r1[0],
+            card_status: r1[0],
         });
     }
     Ok(())
@@ -1020,7 +1032,7 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     if r1[0] & R1_ERROR_MASK != 0 {
         return Err(BlockTransferError::Status {
             command: transfer.index,
-            status: r1[0],
+            card_status: r1[0],
         });
     }
     // The card has the data; ask whether it took it (a write error is reported in the status
@@ -1035,7 +1047,7 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     if status & R1_ERROR_MASK != 0 {
         return Err(BlockTransferError::Status {
             command: command::SEND_STATUS,
-            status,
+            card_status: status,
         });
     }
     Ok(())

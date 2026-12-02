@@ -193,7 +193,7 @@ fn a_data_crc_error_is_reported_with_its_command() {
     let mut buffer = [0u8; BLOCK_BYTES];
     assert!(matches!(
         sd::read_blocks(&mut h, &card, 0, buffer.as_chunks_mut().0),
-        Err(BlockTransferError::Host(Error::Data { command: 17, status: raw_interrupt_status })) if raw_interrupt_status & crate::registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
+        Err(BlockTransferError::Host(Error::Data { command: 17, raw_interrupt_status })) if raw_interrupt_status & crate::registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
     ));
 }
 
@@ -641,7 +641,7 @@ fn an_error_bit_in_a_status_answer_stops_identification_at_that_command() {
     let unknown_error = 1 << 19;
     assert!(matches!(
         sd::identify(&mut h, sd::BusWidth::Four),
-        Err(InitializationError::Status { command: 7, status: r }) if r & unknown_error != 0
+        Err(InitializationError::Status { command: 7, card_status: r }) if r & unknown_error != 0
     ));
     let mut h = faulty(
         CardKind::MultimediaCard,
@@ -968,7 +968,7 @@ fn every_reset_clock_and_command_error_displays_its_sentence() {
         (
             Error::CommandTimeout {
                 command: 17,
-                status: 0x100,
+                raw_interrupt_status: 0x100,
             },
             "command 17 timed out (status 0x100)",
         ),
@@ -979,7 +979,7 @@ fn every_reset_clock_and_command_error_displays_its_sentence() {
         (
             Error::BadResponse {
                 command: 2,
-                status: 0x40,
+                raw_interrupt_status: 0x40,
             },
             "command 2 got a bad response (status 0x40)",
         ),
@@ -997,14 +997,14 @@ fn every_data_phase_busy_and_direct_memory_access_error_displays_its_sentence() 
         (
             Error::Data {
                 command: 18,
-                status: 0x80,
+                raw_interrupt_status: 0x80,
             },
             "the data phase of command 18 failed (status 0x80)",
         ),
         (
             Error::DataTimeout {
                 command: 18,
-                status: 0x200,
+                raw_interrupt_status: 0x200,
                 bytes_owed: 512,
             },
             "the data phase of command 18 timed out (status 0x200, 512 bytes owed)",
@@ -1055,7 +1055,7 @@ fn every_data_phase_busy_and_direct_memory_access_error_displays_its_sentence() 
         (
             Error::DirectMemoryAccess {
                 command: 25,
-                status: 0x4,
+                internal_direct_memory_access_status: 0x4,
             },
             "the internal DMA controller stopped during command 25 (status 0x4)",
         ),
@@ -1076,12 +1076,12 @@ fn every_region_refusal_displays_its_sentence() {
             "the controller has no internal DMA controller (field 1)",
         ),
         (
-            Refusal::Addressing64,
+            Refusal::SixtyFourBitAddressing,
             "64-bit descriptors are not supported",
         ),
         (
             Refusal::Alignment {
-                bus_address: 0x1001,
+                direct_memory_access_bus_address: 0x1001,
             },
             "the region at 0x1001 does not start on a page",
         ),
@@ -1091,7 +1091,7 @@ fn every_region_refusal_displays_its_sentence() {
         ),
         (
             Refusal::AboveFourGibibytes {
-                bus_address: 0x1_0000_0000,
+                direct_memory_access_bus_address: 0x1_0000_0000,
             },
             "the region at 0x100000000 reaches above 4 GiB",
         ),
@@ -1151,7 +1151,7 @@ fn every_card_error_displays_its_sentence() {
         (
             InitializationError::Status {
                 command: 7,
-                status: 0x80000,
+                card_status: 0x80000,
             },
             "CMD7 reported a card error (status 0x80000)",
         ),
@@ -1197,7 +1197,7 @@ fn every_card_error_displays_its_sentence() {
         (
             BlockTransferError::Status {
                 command: 18,
-                status: 0x400000,
+                card_status: 0x400000,
             },
             "CMD18 reported a card error (status 0x400000)",
         ),

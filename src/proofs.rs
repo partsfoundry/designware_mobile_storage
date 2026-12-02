@@ -511,11 +511,11 @@ fn sending_a_command_is_total_against_any_controller() {
         Err(Error::CommandTimeout { command: index, .. }) => assert!(index == command.index),
         Err(Error::BadResponse {
             command: index,
-            status,
+            raw_interrupt_status,
         }) => {
             assert!(index == command.index);
             assert!(
-                status
+                raw_interrupt_status
                     & (crate::registers::RAW_INTERRUPT_RESPONSE_CRC_ERROR
                         | crate::registers::RAW_INTERRUPT_RESPONSE_ERROR)
                     != 0
