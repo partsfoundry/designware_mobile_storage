@@ -80,11 +80,11 @@ The crate's own `tests/simulator.rs` runs this test word for word.
 
 Every error type implements `Display` and `core::error::Error`. The enums are
 `host_controller::Error`, `sd::InitializationError`, `sd::BlockTransferError` and
-`internal_direct_memory_access::NewEngineErrorKind`. Each cause has its own variant, and its data
-sits in named fields. They, each variant with named fields, and `sd::CardKind` are
-`#[non_exhaustive]`, so a `match` needs a wildcard arm and matches a variant with fields as
-`{ command, .. }`. A later release can add a variant or a field without breaking you. An error
-that wraps a controller error returns it from `source` and leaves it out of its own message.
+`internal_direct_memory_access::NewEngineErrorKind`. Each cause has its own variant, its data in
+named fields. They, each variant with named fields, and `sd::CardKind` are `#[non_exhaustive]`,
+so a `match` needs a wildcard arm and matches a variant with fields as `{ command, .. }`. A later
+release can add a variant or a field without breaking you. An error that wraps a controller error
+returns it from `source`, not in its own message.
 
 The two constructors that take an owned value hand it back when they refuse it.
 `HostController::new` refuses with a `host_controller::NewControllerError`, and
