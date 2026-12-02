@@ -31,7 +31,7 @@ fn a_queue_step_never_overruns_the_queue_or_the_buffer() {
 }
 
 /// Falsification: replayable `falsifications/proofs.an_admitted_range_is_inside_the_card_and_the_command_argument.patch`
-/// A range the driver admits is inside the card and inside what the command's 32-bit address
+/// A range the driver admits is inside the card and inside what the command's 32-bit argument
 /// can name.
 ///
 #[kani::proof]

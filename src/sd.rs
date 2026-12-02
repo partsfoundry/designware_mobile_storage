@@ -845,7 +845,7 @@ impl core::fmt::Display for BlockCount {
 }
 
 /// **Can `count` blocks from `logical_block_address` be addressed on `card`?** Inside the card, and
-/// inside what the command's 32-bit address reaches.
+/// inside what the command's 32-bit argument reaches.
 #[cfg(any(test, kani))]
 #[must_use]
 pub(crate) const fn can_address_blocks(
@@ -867,7 +867,7 @@ const fn is_inside_card(card_blocks: u64, logical_block_address: u64, count: u64
     }
 }
 
-/// **Does the command's 32-bit address reach the end of `count` blocks from
+/// **Does the command's 32-bit argument reach the end of `count` blocks from
 /// `logical_block_address`?** Block 2^32 on a block-addressed card, the byte at four gigabytes
 /// on a byte-addressed one.
 const fn is_inside_command_argument(
@@ -971,7 +971,7 @@ fn check(
 /// - [`BlockTransferError::TooManyBlocks`] if it holds more blocks than one command moves.
 /// - [`BlockTransferError::OutOfRange`] if the range runs past the card's last block.
 /// - [`BlockTransferError::PastCommandArgument`] if it is on the card but past what the command's
-///   32-bit address reaches.
+///   32-bit argument reaches.
 ///
 /// Then:
 ///
@@ -1165,7 +1165,7 @@ mod tests {
     }
 
     /// A range past the card's last block is out of range; a range on the card past what the
-    /// command's address reaches is refused for that. A byte-addressed card may report up to
+    /// command's argument reaches is refused for that. A byte-addressed card may report up to
     /// 2^27 blocks (`READ_BL_LEN` up to 15), more than the 2^23 a 32-bit byte address reaches.
     #[test]
     fn a_range_past_the_card_and_a_range_past_the_command_argument_are_told_apart() {
