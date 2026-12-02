@@ -16,7 +16,8 @@ jobs:
     uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@06a6238ff9a02f8c6b10af6ea1941e7e42334db0
     with:
       # Two harnesses at a time in each shard. The heaviest harness peaks near 6 GB, so two fit a
-      # hosted runner's 16 GB; a run at four was shut down with its runner. Kani verifies in parallel only with terse output.
+      # hosted runner's 16 GB; a run at four was shut down with its runner. Kani verifies in
+      # parallel only with terse output.
       kani-args: --jobs 2 --output-format=terse
       # One job took 20.7 minutes of its 25. `.github/kani-harness-seconds` balances the shards.
       kani-shards: 3
