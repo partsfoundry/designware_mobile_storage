@@ -3,7 +3,7 @@
 //! keeps the databook's names. Offsets are bytes from the controller's base.
 //!
 //! Each constant copies OpenBSD's name without its `SDMMC_` prefix, or, where OpenBSD has none,
-//! FreeBSD's or NetBSD's, or the Rockchip RK3399 TRM's (version 1.3, part 2, chapter 1). Each doc
+//! FreeBSD's or NetBSD's, or the Rockchip `RK3399` TRM's (version 1.3, part 2, chapter 1). Each doc
 //! opens with the full name and the name it copies, and carries a plain-English alias.
 //!
 //! Only the first page matters to this driver: every register it touches, and the data FIFO, sit
@@ -502,18 +502,18 @@ pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_TRANSMIT_INTERRUPT: u32 = 
 #[doc(alias = "receive interrupt")]
 #[doc(alias = "IDSTS_RI")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_RECEIVE_INTERRUPT: u32 = 1 << 1;
-/// **Fatal bus error interrupt** (the RK3399 TRM's `FBE` in `IDSTS`, NetBSD's
+/// **Fatal bus error interrupt** (the `RK3399` TRM's `FBE` in `IDSTS`, NetBSD's
 /// `DWC_MMC_IDST_FATAL_BUS_ERR`): the bus refused a descriptor or buffer access. The IDMAC stops.
 #[doc(alias = "fatal bus error")]
 #[doc(alias = "FBE")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_FATAL_BUS_ERROR: u32 = 1 << 2;
-/// **Descriptor unavailable interrupt** (the RK3399 TRM's `DU` in `IDSTS`, NetBSD's
+/// **Descriptor unavailable interrupt** (the `RK3399` TRM's `DU` in `IDSTS`, NetBSD's
 /// `DWC_MMC_IDST_DES_INVALID`): the next descriptor's `OWN` bit was clear. The
 /// IDMAC suspends.
 #[doc(alias = "descriptor unavailable")]
 #[doc(alias = "DU")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_DESCRIPTOR_UNAVAILABLE: u32 = 1 << 4;
-/// **Card error summary** (the RK3399 TRM's `CES` in `IDSTS`, NetBSD's
+/// **Card error summary** (the `RK3399` TRM's `CES` in `IDSTS`, NetBSD's
 /// `DWC_MMC_IDST_CARD_ERR_SUM`): a data-phase error in `RINTSTS` closed a descriptor.
 #[doc(alias = "card error summary")]
 #[doc(alias = "CES")]
@@ -524,7 +524,7 @@ pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_CARD_ERROR_SUMMARY: u32 = 
 #[doc(alias = "normal interrupt summary")]
 #[doc(alias = "IDSTS_NIS")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_NORMAL_INTERRUPT_SUMMARY: u32 = 1 << 8;
-/// **Abnormal interrupt summary** (the RK3399 TRM's `AIS` in `IDSTS`, NetBSD's
+/// **Abnormal interrupt summary** (the `RK3399` TRM's `AIS` in `IDSTS`, NetBSD's
 /// `DWC_MMC_IDST_ABNORMAL_INT_SUM`): the TRM's logical OR of `FBE` and `DU`, where unmasked.
 #[cfg(any(test, feature = "simulator"))]
 #[doc(alias = "abnormal interrupt summary")]
@@ -573,8 +573,8 @@ pub(crate) const RELEASE_2_40A_VALUE: u32 = 0x240a;
 
 /// **Where the data FIFO is**, given `VERID`: `0x200` from release 2.40a, `0x100` before. NetBSD's
 /// `dwc_mmc_init` (`dwc_mmc.c` revision 1.32) makes the same test on `VERID` bits 15:0; OpenBSD
-/// assumes `0x200` and so supports only the later releases. Reading the version rather than assuming it is what lets a board transcript say
-/// which applied.
+/// assumes `0x200` and so supports only the later releases. Reading the version rather than
+/// assuming it is what lets a board transcript say which applied.
 #[doc(alias = "fifo")]
 #[must_use]
 pub(crate) const fn queue_offset(version_identification: u32) -> u32 {
@@ -607,10 +607,10 @@ pub(crate) const fn uses_64_bit_direct_memory_access(hardware_configuration: u32
     hardware_configuration & (1 << 27) != 0
 }
 
-/// **The controller's external DMA interface**, `HCON` bits 17:16 (the RK3399 TRM's
-/// `DMA_INTERFACE`): 0 is none, 1 to 3 an interface to a DMA controller outside this one. The
-/// driver takes 0 to mean the controller has an IDMAC instead. No BSD driver reads these bits (all
-/// three assume an IDMAC) and no public manual states the rule, so it is provisional. The
+/// **The controller's external DMA interface**, `HCON` bits 17:16 (the `RK3399` TRM's
+/// `DMA_INTERFACE`): 0 is none, 1 to 3 the TRM's `DMA 1` to `DMA 3`. The driver takes 0 to mean
+/// the controller has an IDMAC. No BSD driver reads these bits before using its IDMAC, and the TRM
+/// does not state the rule, so it is provisional. The
 /// `VisionFive` 2 reads 0, and its firmware reads the card through the IDMAC (`CONTROL_REGISTER`
 /// bit 25 as it hands over).
 #[must_use]

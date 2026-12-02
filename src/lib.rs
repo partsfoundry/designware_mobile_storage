@@ -8,8 +8,8 @@
 // `LICENSE-ISC` at the repository root holds the same text. Card identification (`sd`) follows the
 // SD specification's sequence and takes only the order of its addressing commands from OpenBSD's
 // `sys/dev/sdmmc/sdmmc_mem.c` (`openbsd/src@21ea132db7ea`, read 2026-11-04 UTC); none of that
-// file's code or text is adapted, so its notice is not carried. Hardware facts no BSD driver gives
-// come from the SD and eMMC specifications and the Rockchip RK3399 TRM; no GPL source is used.
+// file's code or text is adapted, so its notice is not carried. Hardware facts come from the BSD
+// drivers, the SD and eMMC specifications and the Rockchip `RK3399` TRM; no GPL code is copied.
 //
 // SPDX-License-Identifier: ISC
 //

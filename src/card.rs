@@ -1,9 +1,10 @@
 //! **What a card says about itself**: the OCR, the card identification data (CID), the CSD, the R1 status word and the eMMC
 //! `EXT_CSD`, decoded. Bit positions are the SD Physical Layer Simplified Specification's (version
 //! 9.10, sections 5.1 to 5.3 and 4.10.1) and `JEDEC JESD84-B51`'s for eMMC, in the spec's own
-//! numbering, which OpenBSD's `MMC_RSP_BITS` (`sys/dev/sdmmc/sdmmcreg.h`) also takes; unlike
-//! OpenBSD's `dwmmc.c`, which drops the CRC byte first, a long response here is held as four words `[RESP0, RESP1, RESP2, RESP3]`, bit 0 of `RESP0` being the register's bit 0 (the always-one
-//! end bit, with the 7-bit cyclic redundancy check (CRC) in bits 7:1).
+//! numbering, which OpenBSD's `MMC_RSP_BITS` (`sys/dev/sdmmc/sdmmcreg.h`) also takes. Unlike
+//! OpenBSD's `dwmmc.c`, which drops the checksum byte first, a long response is held as four words
+//! `[RESP0, RESP1, RESP2, RESP3]`, bit 0 of `RESP0` being the register's bit 0 (the always-one end
+//! bit, with the 7-bit cyclic redundancy check (CRC) in bits 7:1).
 //!
 //! Nothing here can fail on hostile input. A card is a device on the far side of a bus and its
 //! registers are data, so every decoder is total and every capacity is computed without overflow.
@@ -64,10 +65,10 @@ pub(crate) const MULTIMEDIA_CARD_OPERATION_CONDITIONS_ARGUMENT: u32 = 0x40ff_808
 pub(crate) const INTERFACE_CONDITION_ARGUMENT: u32 = 0x1aa;
 
 /// **Card status errors** (SD section 4.10.1): the R1 bits of type `E` (error) there and in
-/// FreeBSD's `mmcreg.h`: out of range, address, block length, erase sequence and parameter, write-protect
-/// violation, lock failure, CRC, illegal command, error correction code (ECC), controller error, unknown error, CSD
-/// overwrite, write-protect erase skip, and the authentication sequence error. `CARD_IS_LOCKED`
-/// (bit 25) is a state, not an error, and is not in the mask.
+/// FreeBSD's `mmcreg.h`: out of range, address, block length, erase sequence and parameter,
+/// write-protect violation, lock failure, CRC, illegal command, error correction code (ECC),
+/// controller error, unknown error, CSD overwrite, write-protect erase skip, and the authentication
+/// sequence error. `CARD_IS_LOCKED` (bit 25) is a state, not an error, and is not in the mask.
 #[doc(alias = "card status errors")]
 pub const R1_ERROR_MASK: u32 = 0xfdf9_8008;
 /// **Ready for data, card status bit 8** (OpenBSD's `MMC_R1_READY_FOR_DATA`, SD section 4.10.1):

@@ -334,6 +334,6 @@ under the Internet Systems Consortium (ISC) license: the register map, the reset
 width sequences, the command flags and the polled FIFO transfer. `LICENSE-ISC` holds that notice,
 and `src/lib.rs` carries it too. The manifest's SPDX expression is `(MIT OR Apache-2.0) AND ISC`.
 Card identification follows the SD specification. It takes only the order of its addressing
-commands from OpenBSD's `sdmmc_mem.c`, whose code the crate does not adapt. Hardware facts that no
-BSD driver gives come from the SD and eMMC specifications and the Rockchip RK3399 Technical
-Reference Manual, and the crate uses no GPL source.
+commands from OpenBSD's `sdmmc_mem.c`, whose code the crate does not adapt. Hardware facts come
+from the BSD drivers, the SD and eMMC specifications and the Rockchip `RK3399` Technical Reference
+Manual (TRM), and the crate copies no GPL code.

@@ -5,8 +5,9 @@ sentence beside it.
 
 ## Unreleased
 
-- Hardware facts are cited from OpenBSD, NetBSD and FreeBSD, the SD specification and the
-  Rockchip RK3399 Technical Reference Manual instead of Linux, ruled 2026-12-02. No value changed.
+- The crate cites hardware facts from OpenBSD, NetBSD and FreeBSD, the Secure Digital (SD)
+  specification and the Rockchip `RK3399` Technical Reference Manual instead of Linux, ruled
+  2026-12-02. No value changed.
   The abnormal interrupt summary's doc now says what the manual says it gathers: a fatal bus error
   or an unavailable descriptor. New tests rebuild the eMMC operating conditions argument and the
   card status error mask bit by bit.

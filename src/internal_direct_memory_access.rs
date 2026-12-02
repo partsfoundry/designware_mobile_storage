@@ -3,9 +3,11 @@
 //! The region is a page of descriptors, then data pages, one descriptor each, so a transfer is at
 //! most the region's pages; reads are copied out, writes in. Every transfer arms the IDMAC from the
 //! polled state [`HostController::reset`] leaves and, finished or failed, stops and resets it, so no engine
-//! walks a chain the caller reused. The databook's sequence, as OpenBSD's `dwmmc_dma_setup` and
-//! the RK3399 TRM's IDMAC initialization (section 1.3.3) give it: reset the IDMAC, point `DBADDR` at the chain, select it
-//! in `CONTROL_REGISTER`, enable it in `BUS_MODE_REGISTER`, send the command. Polled completion: `RINTSTS` for the card, the
+//! walks a chain the caller reused. The sequence: reset the IDMAC, point `DBADDR` at the chain,
+//! select it in `CONTROL_REGISTER`, enable it in `BUS_MODE_REGISTER`, send the command. OpenBSD's
+//! `dwmmc.c` does the reset, select and enable in `dwmmc_dma_mode` and writes `DBADDR` in
+//! `dwmmc_init_descriptors32`; the `RK3399` TRM (section 1.3.3) gives the `BUS_MODE_REGISTER` and
+//! `DBADDR` writes. Polled completion: `RINTSTS` for the card, the
 //! last descriptor's `OWN` for memory, since a read's `DTO` can beat its last words to memory.
 //!
 //! # Example
