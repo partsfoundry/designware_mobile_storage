@@ -761,11 +761,11 @@ pub enum BlockTransferError {
         /// The blocks the buffer holds.
         blocks: usize,
     },
-    /// The range is on the card but runs past what the command's 32-bit address argument
+    /// The range is on the card but runs past what the command's 32-bit argument
     /// reaches: block 2^32 on a block-addressed card, or the byte at four gigabytes (block 2^23)
     /// on a byte-addressed one.
     #[non_exhaustive]
-    PastCommandAddress {
+    PastCommandArgument {
         /// The range's first block.
         logical_block_address: u64,
         /// The blocks the buffer holds.
@@ -800,12 +800,12 @@ impl core::fmt::Display for BlockTransferError {
                 "the range of {} from block {logical_block_address} runs past the card's last block",
                 BlockCount(*blocks)
             ),
-            Self::PastCommandAddress {
+            Self::PastCommandArgument {
                 logical_block_address,
                 blocks,
             } => write!(
                 f,
-                "the range of {} from block {logical_block_address} runs past what a 32-bit command address reaches",
+                "the range of {} from block {logical_block_address} runs past what a 32-bit command argument reaches",
                 BlockCount(*blocks)
             ),
             Self::Host(_) => f.write_str("the transfer failed"),
@@ -823,7 +823,7 @@ impl core::error::Error for BlockTransferError {
             Self::NoBlocks
             | Self::TooManyBlocks { .. }
             | Self::OutOfRange { .. }
-            | Self::PastCommandAddress { .. }
+            | Self::PastCommandArgument { .. }
             | Self::Status { .. } => None,
         }
     }
@@ -855,7 +855,7 @@ pub(crate) const fn can_address_blocks(
     count: u64,
 ) -> bool {
     is_inside_card(card_blocks, logical_block_address, count)
-        && is_inside_command_address(block_addressed, logical_block_address, count)
+        && is_inside_command_argument(block_addressed, logical_block_address, count)
 }
 
 /// **Are `count` blocks from `logical_block_address` on a card of `card_blocks`?** At least one,
@@ -870,7 +870,7 @@ const fn is_inside_card(card_blocks: u64, logical_block_address: u64, count: u64
 /// **Does the command's 32-bit address reach the end of `count` blocks from
 /// `logical_block_address`?** Block 2^32 on a block-addressed card, the byte at four gigabytes
 /// on a byte-addressed one.
-const fn is_inside_command_address(
+const fn is_inside_command_argument(
     block_addressed: bool,
     logical_block_address: u64,
     count: u64,
@@ -923,18 +923,18 @@ fn check(
             blocks: count,
         });
     }
-    // A range inside the command address starts below 2^32 blocks on a block-addressed card and
+    // A range the command argument reaches starts below 2^32 blocks on a block-addressed card and
     // below 2^23 on a byte-addressed one, so its argument always fits.
     // `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound for
-    // `can_address_blocks`, which is `is_inside_card` and `is_inside_command_address` together:
+    // `can_address_blocks`, which is `is_inside_card` and `is_inside_command_argument` together:
     // the two checks this function makes.
     match card.block_address_argument(logical_block_address) {
         Some(argument)
-            if is_inside_command_address(card.block_addressed, logical_block_address, blocks) =>
+            if is_inside_command_argument(card.block_addressed, logical_block_address, blocks) =>
         {
             Ok((blocks as u32, argument))
         }
-        _ => Err(BlockTransferError::PastCommandAddress {
+        _ => Err(BlockTransferError::PastCommandArgument {
             logical_block_address,
             blocks: count,
         }),
@@ -970,7 +970,7 @@ fn check(
 /// - [`BlockTransferError::NoBlocks`] if `buffer` is empty.
 /// - [`BlockTransferError::TooManyBlocks`] if it holds more blocks than one command moves.
 /// - [`BlockTransferError::OutOfRange`] if the range runs past the card's last block.
-/// - [`BlockTransferError::PastCommandAddress`] if it is on the card but past what the command's
+/// - [`BlockTransferError::PastCommandArgument`] if it is on the card but past what the command's
 ///   32-bit address reaches.
 ///
 /// Then:
@@ -1157,7 +1157,7 @@ mod tests {
         assert_eq!(bytes.block_address_argument(u64::MAX), None);
         assert_eq!(
             check(1, &bytes, last + 1),
-            Err(BlockTransferError::PastCommandAddress {
+            Err(BlockTransferError::PastCommandArgument {
                 logical_block_address: last + 1,
                 blocks: 1
             })
@@ -1168,14 +1168,14 @@ mod tests {
     /// command's address reaches is refused for that. A byte-addressed card may report up to
     /// 2^27 blocks (`READ_BL_LEN` up to 15), more than the 2^23 a 32-bit byte address reaches.
     #[test]
-    fn a_range_past_the_card_and_a_range_past_the_command_address_are_told_apart() {
+    fn a_range_past_the_card_and_a_range_past_the_command_argument_are_told_apart() {
         let limit = (1u64 << 32) / BLOCK_BYTES as u64;
         let bytes = card(1 << 27, false);
         assert_eq!(check(2, &bytes, limit - 2), Ok((2, u32::MAX - 1023)));
         for (first, count) in [(limit - 1, 2), (limit, 1), ((1 << 27) - 1, 1)] {
             assert_eq!(
                 check(count, &bytes, first),
-                Err(BlockTransferError::PastCommandAddress {
+                Err(BlockTransferError::PastCommandArgument {
                     logical_block_address: first,
                     blocks: count
                 })
@@ -1194,7 +1194,7 @@ mod tests {
         assert_eq!(check(1, &blocks, u64::from(u32::MAX)), Ok((1, u32::MAX)));
         assert_eq!(
             check(2, &blocks, u64::from(u32::MAX)),
-            Err(BlockTransferError::PastCommandAddress {
+            Err(BlockTransferError::PastCommandArgument {
                 logical_block_address: u64::from(u32::MAX),
                 blocks: 2
             })

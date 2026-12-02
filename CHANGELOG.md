@@ -33,8 +33,8 @@ sentence beside it.
   `RegionTooSmall { data_bytes, capacity_bytes }`, each naming its `command`.
   `BlockTransferError::Range` becomes `NoBlocks`, `TooManyBlocks { blocks }`,
   `OutOfRange { logical_block_address, blocks }` for a range past the card's last block, and
-  `PastCommandAddress { logical_block_address, blocks }` for a range on the card past what the
-  32-bit command address reaches. `Error::ResetStuck` becomes `ControlResetStuck` and
+  `PastCommandArgument { logical_block_address, blocks }` for a range on the card past what the
+  32-bit command argument reaches. `Error::ResetStuck` becomes `ControlResetStuck` and
   `BusModeResetStuck`, by the register whose reset bit stayed set. `Error::Busy` becomes
   `BusyBeforeCommand { command }`, for a card still busy when a command is due, and
   `BusyAfterCommand { command }`, for a card that does not finish the command's busy.
