@@ -3,6 +3,11 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- The weekly fuzz run is not opted in: the crate ships an `unsafe trait`, and crash inputs are public.
+  The run was red instead of fuzzing. `README.md` says how to run the fuzz by hand.
+
 ## 0.1.0-pre.5
 
 - The crate cites hardware facts from OpenBSD, NetBSD and FreeBSD, the Secure Digital (SD)
