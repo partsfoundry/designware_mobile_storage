@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   proofs:
-    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@cc024774fc2924456426f24b1c0a4fcc6d1cdf64
+    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@c5465a2545ef2df3fb19983c0ac7d3c9f3ce44ee
     with:
       # Two harnesses at a time keep the proofs inside the job's budget. The heaviest harness
       # peaks near 6 GB, so two fit a hosted runner's 16 GB. Kani verifies in parallel only with
