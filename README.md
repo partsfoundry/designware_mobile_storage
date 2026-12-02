@@ -127,7 +127,7 @@ the simulated controller cover that. Only a board shows it for silicon.
   clock-update-only bit. It has a data phase exactly when the command has one, and the write bit
   only on a write.
 - Sending a command with no data phase ends and never panics, whatever the controller answers. Every
-  error names the command sent, and a bad response carries the status bit that made it bad. A short
+  error names this command, and a bad response carries the status bit that made it bad. A short
   response leaves words 1 to 3 zero.
 - A reset and a card clock change end and never panic. From a 50 megahertz base the card then runs
   at or below any target asked for. When the target is below the divider's range, it runs at the

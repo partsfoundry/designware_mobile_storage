@@ -39,7 +39,8 @@ sentence beside it.
   `BusyBeforeCommand { command }`, for a card still busy when a command is due, and
   `BusyAfterCommand { command }`, for a card that does not finish the command's busy.
   `BlockTransferError::Status` names its `command`: the transfer command, or `CMD13` for the
-  status read after a write. `InitializationError::Identify` also covers a failed `CMD8`.
+  status read after a write.
+- The docs of `InitializationError::Identify` say it also covers a failed `CMD8`, as it always has.
 - Breaking: `HostController::new` returns `NewControllerError`, which holds the width field and
   hands the register window back through `into_inner`. `Error::QueueWidth` and
   `HostController::new_returning_window` are gone.

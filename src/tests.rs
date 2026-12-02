@@ -1241,3 +1241,29 @@ fn a_wrapping_error_returns_its_controller_error_from_source() {
     );
     assert!(Error::BusyAfterCommand { command: 24 }.source().is_none());
 }
+
+/// A card still busy when a transfer is due is reported before the command, which is not sent;
+/// a card that never finishes programming a write is reported after the command that wrote.
+#[test]
+fn a_busy_card_is_reported_before_or_after_the_command_it_holds_up() {
+    use crate::host_controller::Error;
+    let mut h = host(CardKind::SdHighCapacity, 8192);
+    let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
+    h.registers_mut().clock_step = 1_000;
+    h.registers_mut().programming_never_ends = true;
+    let one = [[0u8; BLOCK_BYTES]; 1];
+    assert_eq!(
+        sd::write_blocks(&mut h, &card, 9, &one),
+        Err(BlockTransferError::Host(Error::BusyAfterCommand {
+            command: 24
+        }))
+    );
+    h.registers_mut().busy_forever = true;
+    let mut two = [[0u8; BLOCK_BYTES]; 2];
+    assert_eq!(
+        sd::read_blocks(&mut h, &card, 0, &mut two),
+        Err(BlockTransferError::Host(Error::BusyBeforeCommand {
+            command: 18
+        }))
+    );
+}

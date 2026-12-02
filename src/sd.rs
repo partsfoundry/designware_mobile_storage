@@ -779,7 +779,7 @@ pub enum BlockTransferError {
     Status {
         /// The index of the command whose response carried the status.
         command: u8,
-        /// The card status the R1 response carried.
+        /// The card status in that command's R1 response.
         status: u32,
     },
 }
