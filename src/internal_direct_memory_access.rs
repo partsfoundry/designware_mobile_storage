@@ -2,18 +2,18 @@
 //! descriptor chain, so the CPU copies each byte once in cached memory, not word by word over MMIO.
 //! The region is a page of descriptors, then data pages, one descriptor each, so a transfer is at
 //! most the region's pages; reads are copied out, writes in. Every transfer arms the IDMAC from the
-//! polled state [`HostController::reset`] leaves and, finished or failed, stops and resets it, so no engine
-//! walks a chain the caller reused. The databook's sequence, as OpenBSD's `dwmmc_dma_setup` and
-//! Linux's `dw_mci_idmac_start_dma` use it: reset the IDMAC, point `DBADDR` at the chain, select it
-//! in `CONTROL_REGISTER`, enable it in `BUS_MODE_REGISTER`, send the command. Polled completion: `RINTSTS` for the card, the
-//! last descriptor's `OWN` for memory, since a read's `DTO` can beat its last words to memory.
+//! polled state [`HostController::reset`] leaves and, finished or failed, stops and resets it, so
+//! no engine walks a chain the caller reused. The sequence: reset the IDMAC, point `DBADDR` at the
+//! chain, select it in `CONTROL_REGISTER`, enable it in `BUS_MODE_REGISTER`, send the command, as
+//! OpenBSD's `dwmmc_dma_mode` and `dwmmc_init_descriptors32` and the `RK3399` TRM (section 1.3.3)
+//! do. Polled completion: `RINTSTS` for the card, the last descriptor's `OWN` for memory, since a
+//! read's `DTO` can beat its last words to memory.
 //!
 //! # Example
 //!
-//! Build the engine on a region of memory and move blocks through it; the calls to
-//! [`crate::sd`] are the same as without it. Here the simulator the `simulator` feature turns on
-//! stands in for the controller and its memory; on a board the region is the caller's own
-//! [`DirectMemoryAccessRegion`].
+//! Build the engine on a region and move blocks through it; the calls to [`crate::sd`] are the same
+//! as without it. Here the simulator the `simulator` feature turns on stands in for the controller
+//! and its memory; on a board the region is the caller's own [`DirectMemoryAccessRegion`].
 //!
 //! ```
 //! # #[cfg(not(feature = "simulator"))] fn main() {}

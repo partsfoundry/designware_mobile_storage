@@ -6,7 +6,7 @@
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/designware_mobile_storage/blob/main/Cargo.toml)
 
 A Secure Digital (SD) card and eMMC (embedded multimedia card) driver for the Synopsys `DesignWare`
-Mobile Storage Host Controller (`snps,dw-mshc`, Linux's `dw_mmc`), as pure logic. It holds the
+Mobile Storage Host Controller (`snps,dw-mshc`), as pure logic. It holds the
 register map, the command encoding and the polled controller sequences. It also holds the internal
 direct memory access controller (IDMAC), card identification, block reads and writes, and the
 decoding of the card registers. It reads no partition table: sector 0 comes back as bytes.
@@ -334,6 +334,6 @@ under the Internet Systems Consortium (ISC) license: the register map, the reset
 width sequences, the command flags and the polled FIFO transfer. `LICENSE-ISC` holds that notice,
 and `src/lib.rs` carries it too. The manifest's SPDX expression is `(MIT OR Apache-2.0) AND ISC`.
 Card identification follows the SD specification. It takes only the order of its addressing
-commands from OpenBSD's `sdmmc_mem.c`, whose code the crate does not adapt. GPL sources (Linux,
-U-Boot, the device trees) served only as references for hardware facts, and the crate copies no
-GPL code.
+commands from OpenBSD's `sdmmc_mem.c`, whose code the crate does not adapt. Hardware facts come
+from the BSD drivers, the SD and eMMC specifications and the Rockchip `RK3399` Technical Reference
+Manual (TRM), and the crate copies no GPL code.

@@ -16,8 +16,8 @@ src/registers.rs:564 # `1 >> 0` is `1 << 0`, both 1
 
 # Identity: `|` and `^` agree on operands that share no bit, and the operands here are literal
 # shifts whose bits can be read off the line.
-src/card.rs:52 # `1 << 20` and `1 << 21` share no bit, so `^` is `|`
-src/card.rs:56 # high capacity is `1 << 30` and the voltage window `1 << 20` and `1 << 21`, so `^` is `|`
+src/card.rs:53 # `1 << 20` and `1 << 21` share no bit, so `^` is `|`
+src/card.rs:57 # high capacity is `1 << 30` and the voltage window `1 << 20` and `1 << 21`, so `^` is `|`
 src/simulator.rs:457 # `state << 9` has bits 8:0 clear, so `^ (1 << 8)` is `| (1 << 8)`
 src/simulator.rs:458 # `^` binds tighter than `|`: `(1 << 8) ^ (1 << 5 or 0)` is `(1 << 8) | (1 << 5 or 0)`
 src/simulator.rs:562 # a value shifted left by 16 has bits 15:0 clear, so `^ 0x0500` is `| 0x0500`
@@ -69,8 +69,8 @@ src/simulator.rs:949 # FBE and AIS share no bit: the assertions after SIMULATED_
 src/internal_direct_memory_access.rs:729 # `RESET ^ QUEUE_RESET` is their union and `RESET & QUEUE_RESET` is 0, and a reset kept in `control` is set again on the next line
 
 # Equivalent: the two comparisons differ only where both branches give the same value.
-src/card.rs:82 # a width of exactly 32 is clamped to 32 either way
-src/card.rs:89 # at `shift + width == 32` the next word's bits land at bit `width` and up, which the mask clears
+src/card.rs:83 # a width of exactly 32 is clamped to 32 either way
+src/card.rs:90 # at `shift + width == 32` the next word's bits land at bit `width` and up, which the mask clears
 src/host_controller.rs:427 # a queue count equal to the depth is clamped to the depth either way
 src/host_controller.rs:434 # at `bytes == remaining` both branches return the same number
 

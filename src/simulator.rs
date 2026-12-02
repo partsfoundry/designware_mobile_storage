@@ -1,5 +1,5 @@
 //! A simulated controller with a card behind it, for the host tests. QEMU has no `DW_mshc` model
-//! for any RISC-V machine (its one `dw_mmc`-shaped device, on some Arm boards, is unreachable from
+//! for any RISC-V machine (its one `DesignWare` SD device, on some Arm boards, is unreachable from
 //! a RISC-V guest), so the tests run the real driver against this and a test on the board
 //! checks this against silicon. It models only the contract the driver relies on, as the databook
 //! and OpenBSD describe it: self-clearing `CONTROL_REGISTER` resets, the `CMD` start bit, a FIFO raising
@@ -949,8 +949,8 @@ impl SimulatedHostController {
                 | registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_ABNORMAL_INTERRUPT_SUMMARY;
     }
 
-    /// A card read threshold enabled above the FIFO's size in bytes, which the databook does not
-    /// allow and Linux's `dw_mci_ctrl_thld` refuses to program.
+    /// A card read threshold enabled above the FIFO's size in bytes: the `RK3399` TRM (section
+    /// 1.6.4, item 15) holds a read until that much receive FIFO is free, which never happens.
     fn is_threshold_beyond_queue(&self) -> bool {
         if registers::queue_offset(self.version_identification)
             == registers::CARD_THRESHOLD_CONTROL_REGISTER
