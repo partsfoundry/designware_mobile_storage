@@ -3,8 +3,8 @@
 //! keeps the databook's names. Offsets are bytes from the controller's base.
 //!
 //! Each constant copies OpenBSD's name without its `SDMMC_` prefix, or, where OpenBSD has none,
-//! Linux's `dw_mmc.h` or the databook's as `dwmmc-host` keeps it. Each doc opens with the full
-//! name and the name it copies, and each constant carries a plain-English alias.
+//! FreeBSD's or NetBSD's, or the Rockchip RK3399 TRM's (version 1.3, part 2, chapter 1). Each doc
+//! opens with the full name and the name it copies, and carries a plain-English alias.
 //!
 //! Only the first page matters to this driver: every register it touches, and the data FIFO, sit
 //! below `0x1000`. The JH7110's window is `0x1_0000`, the rest of it unused by anything here.
@@ -479,13 +479,13 @@ pub(crate) const POLL_DEMAND_REGISTER: u32 = 0x084;
 #[doc(alias = "descriptor list base address")]
 #[doc(alias = "DBADDR")]
 pub(crate) const DESCRIPTOR_LIST_BASE_PHYSICAL_ADDRESS_REGISTER: u32 = 0x088;
-/// **Internal `DMAC` Status Register** (Linux's `SDMMC_IDSTS`, OpenBSD's `SDMMC_IDSTS32`): write one
-/// to clear. Raw: set whatever `IDINTEN` holds. The driver reads only its error bits; the
+/// **Internal `DMAC` Status Register** (FreeBSD's `SDMMC_IDSTS`, OpenBSD's `SDMMC_IDSTS32`):
+/// write one to clear. Raw: set whatever `IDINTEN` holds. The driver reads only its error bits; the
 /// completion bits are `simulator`'s, and the tests'.
 #[doc(alias = "internal direct memory access status register")]
 #[doc(alias = "IDSTS")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_REGISTER: u32 = 0x08c;
-/// **`IDSTS` with 64-bit addressing** (Linux's `SDMMC_IDSTS64`, OpenBSD's `SDMMC_IDSTS64`): the same
+/// **`IDSTS` with 64-bit addressing** (OpenBSD's `SDMMC_IDSTS64`): the same
 /// register as [`INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_REGISTER`], moved up one word because the
 /// descriptor list base address takes two (`HCON` bit 27 set). Provisional name.
 #[doc(alias = "IDSTS64")]
@@ -502,19 +502,19 @@ pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_TRANSMIT_INTERRUPT: u32 = 
 #[doc(alias = "receive interrupt")]
 #[doc(alias = "IDSTS_RI")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_RECEIVE_INTERRUPT: u32 = 1 << 1;
-/// **Fatal bus error interrupt** (the databook's `FBE` in `IDSTS`, Linux's `SDMMC_IDMAC_INT_FBE`):
-/// fatal bus error: the bus refused a descriptor or buffer access. The IDMAC stops.
+/// **Fatal bus error interrupt** (the RK3399 TRM's `FBE` in `IDSTS`, NetBSD's
+/// `DWC_MMC_IDST_FATAL_BUS_ERR`): the bus refused a descriptor or buffer access. The IDMAC stops.
 #[doc(alias = "fatal bus error")]
 #[doc(alias = "FBE")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_FATAL_BUS_ERROR: u32 = 1 << 2;
-/// **Descriptor unavailable interrupt** (the databook's `DU` in `IDSTS`, Linux's
-/// `SDMMC_IDMAC_INT_DU`): descriptor unavailable: the next descriptor's `OWN` bit was clear. The
+/// **Descriptor unavailable interrupt** (the RK3399 TRM's `DU` in `IDSTS`, NetBSD's
+/// `DWC_MMC_IDST_DES_INVALID`): the next descriptor's `OWN` bit was clear. The
 /// IDMAC suspends.
 #[doc(alias = "descriptor unavailable")]
 #[doc(alias = "DU")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_DESCRIPTOR_UNAVAILABLE: u32 = 1 << 4;
-/// **Card error summary** (the databook's `CES` in `IDSTS`, Linux's `SDMMC_IDMAC_INT_CES`): card
-/// error summary: a data-phase error in `RINTSTS` closed a descriptor.
+/// **Card error summary** (the RK3399 TRM's `CES` in `IDSTS`, NetBSD's
+/// `DWC_MMC_IDST_CARD_ERR_SUM`): a data-phase error in `RINTSTS` closed a descriptor.
 #[doc(alias = "card error summary")]
 #[doc(alias = "CES")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_CARD_ERROR_SUMMARY: u32 = 1 << 5;
@@ -524,8 +524,8 @@ pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_CARD_ERROR_SUMMARY: u32 = 
 #[doc(alias = "normal interrupt summary")]
 #[doc(alias = "IDSTS_NIS")]
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_NORMAL_INTERRUPT_SUMMARY: u32 = 1 << 8;
-/// **Abnormal interrupt summary** (the databook's `AIS` in `IDSTS`, Linux's `SDMMC_IDMAC_INT_AI`):
-/// abnormal interrupt summary: `FBE`, `DU` or `CES`.
+/// **Abnormal interrupt summary** (the RK3399 TRM's `AIS` in `IDSTS`, NetBSD's
+/// `DWC_MMC_IDST_ABNORMAL_INT_SUM`): the TRM's logical OR of `FBE` and `DU`, where unmasked.
 #[cfg(any(test, feature = "simulator"))]
 #[doc(alias = "abnormal interrupt summary")]
 #[doc(alias = "AIS")]
@@ -546,7 +546,7 @@ const _: () = assert!(
 );
 /// Every write-one-to-clear bit of `IDSTS`, bits 9:0.
 pub(crate) const INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_ALL_MASK: u32 = 0x3ff;
-/// **Internal `DMAC` Interrupt Enable Register** (Linux's `SDMMC_IDINTEN`, OpenBSD's
+/// **Internal `DMAC` Interrupt Enable Register** (FreeBSD's `SDMMC_IDINTEN`, OpenBSD's
 /// `SDMMC_IDINTEN32`): zero: this driver polls, as it does `RINTSTS`.
 #[doc(alias = "internal direct memory access interrupt enable register")]
 #[doc(alias = "IDINTEN")]
@@ -563,15 +563,17 @@ pub(crate) const CARD_THRESHOLD_CONTROL_REGISTER: u32 = 0x100;
 #[doc(alias = "CARDTHRCTL_RDTHREN")]
 pub(crate) const CARD_THRESHOLD_CONTROL_READ_THRESHOLD_ENABLE: u32 = 1 << 0;
 
-/// **Release 2.40a** (Linux's `DW_MMC_240A`): the release `VERID` is compared at. Controllers
-/// before it put the data FIFO at `0x100`, from it on at `0x200`.
+/// **Release 2.40a** (NetBSD's `DWC_MMC_VERID_240A`, FreeBSD's `SDMMC_VERID_240A`): the release
+/// `VERID` is compared at. Controllers before it put the data FIFO at `0x100`, from it on at
+/// `0x200`; FreeBSD names it the first release with `CARDTHRCTL`, which took over `0x100`.
 #[doc(alias = "release 2.40a")]
-#[doc(alias = "DW_MMC_240A")]
+#[doc(alias = "DWC_MMC_VERID_240A")]
+#[doc(alias = "SDMMC_VERID_240A")]
 pub(crate) const RELEASE_2_40A_VALUE: u32 = 0x240a;
 
-/// **Where the data FIFO is**, given `VERID`: `0x200` from release 2.40a, `0x100` before. Linux's
-/// `dw_mci_probe` makes the same test; OpenBSD assumes `0x200` and so supports only the later
-/// releases. Reading the version rather than assuming it is what lets a board transcript say
+/// **Where the data FIFO is**, given `VERID`: `0x200` from release 2.40a, `0x100` before. NetBSD's
+/// `dwc_mmc_init` (`dwc_mmc.c` revision 1.32) makes the same test on `VERID` bits 15:0; OpenBSD
+/// assumes `0x200` and so supports only the later releases. Reading the version rather than assuming it is what lets a board transcript say
 /// which applied.
 #[doc(alias = "fifo")]
 #[must_use]
@@ -605,10 +607,12 @@ pub(crate) const fn uses_64_bit_direct_memory_access(hardware_configuration: u32
     hardware_configuration & (1 << 27) != 0
 }
 
-/// **The controller's external DMA interface**, `HCON` bits 17:16: 0 is none, 1 Synopsys' own
-/// `DW_DMA`, 2 a generic DMA handshake, 3 a non-Synopsys one. An IDMAC is built only into a
-/// controller that reads 0 here, which is how Linux's `dw_mci_probe` decides to use it. The `VisionFive` 2
-/// reads 0, and its firmware reads the card through the IDMAC (`CONTROL_REGISTER` bit 25 as it hands over).
+/// **The controller's external DMA interface**, `HCON` bits 17:16 (the RK3399 TRM's
+/// `DMA_INTERFACE`): 0 is none, 1 to 3 an interface to a DMA controller outside this one. The
+/// driver takes 0 to mean the controller has an IDMAC instead. No BSD driver reads these bits (all
+/// three assume an IDMAC) and no public manual states the rule, so it is provisional. The
+/// `VisionFive` 2 reads 0, and its firmware reads the card through the IDMAC (`CONTROL_REGISTER`
+/// bit 25 as it hands over).
 #[must_use]
 pub(crate) const fn direct_memory_access_interface(hardware_configuration: u32) -> u32 {
     (hardware_configuration >> 16) & 0x3

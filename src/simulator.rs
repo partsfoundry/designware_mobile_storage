@@ -949,8 +949,8 @@ impl SimulatedHostController {
                 | registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_ABNORMAL_INTERRUPT_SUMMARY;
     }
 
-    /// A card read threshold enabled above the FIFO's size in bytes, which the databook does not
-    /// allow and Linux's `dw_mci_ctrl_thld` refuses to program.
+    /// A card read threshold enabled above the FIFO's size in bytes: the RK3399 TRM (section 1.6.4,
+    /// item 15) holds a read until that much receive FIFO is free, which a smaller FIFO never is.
     fn is_threshold_beyond_queue(&self) -> bool {
         if registers::queue_offset(self.version_identification)
             == registers::CARD_THRESHOLD_CONTROL_REGISTER

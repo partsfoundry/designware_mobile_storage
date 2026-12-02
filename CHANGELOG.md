@@ -5,6 +5,11 @@ sentence beside it.
 
 ## Unreleased
 
+- Hardware facts are cited from OpenBSD, NetBSD and FreeBSD, the SD specification and the
+  Rockchip RK3399 Technical Reference Manual instead of Linux, ruled 2026-12-02. No value changed.
+  The abnormal interrupt summary's doc now says what the manual says it gathers: a fatal bus error
+  or an unavailable descriptor. New tests rebuild the eMMC operating conditions argument and the
+  card status error mask bit by bit.
 - Breaking: `internal_direct_memory_access::DirectMemoryAccessRegion` is an `unsafe trait`, ruled
   2026-11-30. An implementation makes four promises for as long as the value lives. The bus
   address is where the controller sees the region's first byte. The memory is valid for the

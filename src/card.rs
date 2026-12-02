@@ -1,8 +1,8 @@
 //! **What a card says about itself**: the OCR, the card identification data (CID), the CSD, the R1 status word and the eMMC
 //! `EXT_CSD`, decoded. Bit positions are the SD Physical Layer Simplified Specification's (version
 //! 9.10, sections 5.1 to 5.3 and 4.10.1) and `JEDEC JESD84-B51`'s for eMMC, in the spec's own
-//! numbering, which is also Linux's `unstuff_bits` convention (`drivers/mmc/core/mmc_ops.h`): a long response is held as four
-//! words `[RESP0, RESP1, RESP2, RESP3]`, bit 0 of `RESP0` being the register's bit 0 (the always-one
+//! numbering, which OpenBSD's `MMC_RSP_BITS` (`sys/dev/sdmmc/sdmmcreg.h`) also takes; unlike
+//! OpenBSD's `dwmmc.c`, which drops the CRC byte first, a long response here is held as four words `[RESP0, RESP1, RESP2, RESP3]`, bit 0 of `RESP0` being the register's bit 0 (the always-one
 //! end bit, with the 7-bit cyclic redundancy check (CRC) in bits 7:1).
 //!
 //! Nothing here can fail on hostile input. A card is a device on the far side of a bus and its
@@ -54,8 +54,8 @@ pub(crate) const OPERATION_CONDITIONS_VOLTAGE_WINDOW: u32 = (1 << 20) | (1 << 21
 #[doc(alias = "ocr")]
 pub(crate) const SD_OPERATION_CONDITIONS_ARGUMENT: u32 =
     OPERATION_CONDITIONS_HIGH_CAPACITY | OPERATION_CONDITIONS_VOLTAGE_WINDOW;
-/// eMMC `CMD1`'s argument: sector access mode (bits 30:29 = `0b10`) and 2.7 to 3.6 V plus the
-/// 1.70 to 1.95 V bit, the value Linux and U-Boot both send.
+/// eMMC `CMD1`'s argument: sector access mode (bits 30:29 = `0b10`), 2.7 to 3.6 V (bits 23:15)
+/// and the low-voltage bit 7, each as OpenBSD's `sdmmcreg.h` names it (`MMC_OCR_*`).
 #[doc(alias = "ocr")]
 pub(crate) const MULTIMEDIA_CARD_OPERATION_CONDITIONS_ARGUMENT: u32 = 0x40ff_8080;
 /// `CMD8` (`SEND_IF_COND`)'s interface condition argument: 2.7 to 3.6 V (`0x1`) and the check
@@ -63,15 +63,15 @@ pub(crate) const MULTIMEDIA_CARD_OPERATION_CONDITIONS_ARGUMENT: u32 = 0x40ff_808
 #[doc(alias = "if_cond")]
 pub(crate) const INTERFACE_CONDITION_ARGUMENT: u32 = 0x1aa;
 
-/// **Card status errors** (SD section 4.10.1): the R1 bits that report a failure, Linux's error
-/// mask: out of range, address, block length, erase sequence and parameter, write-protect
+/// **Card status errors** (SD section 4.10.1): the R1 bits of type `E` (error) there and in
+/// FreeBSD's `mmcreg.h`: out of range, address, block length, erase sequence and parameter, write-protect
 /// violation, lock failure, CRC, illegal command, error correction code (ECC), controller error, unknown error, CSD
 /// overwrite, write-protect erase skip, and the authentication sequence error. `CARD_IS_LOCKED`
 /// (bit 25) is a state, not an error, and is not in the mask.
 #[doc(alias = "card status errors")]
 pub const R1_ERROR_MASK: u32 = 0xfdf9_8008;
-/// **Ready for data, card status bit 8** (Linux's `R1_READY_FOR_DATA`, SD section 4.10.1): the R1
-/// bit saying the card is ready for data.
+/// **Ready for data, card status bit 8** (OpenBSD's `MMC_R1_READY_FOR_DATA`, SD section 4.10.1):
+/// the R1 bit saying the card is ready for data.
 #[doc(alias = "ready for data")]
 pub const R1_READY_FOR_DATA: u32 = 1 << 8;
 
@@ -356,6 +356,24 @@ mod tests {
     fn the_operating_condition_arguments_are_the_specifications() {
         assert_eq!(OPERATION_CONDITIONS_VOLTAGE_WINDOW, 0x0030_0000);
         assert_eq!(SD_OPERATION_CONDITIONS_ARGUMENT, 0x4030_0000);
+        // OpenBSD's MMC_OCR_ACCESS_MODE_SECTOR, MMC_OCR_2_7V_2_8V to MMC_OCR_3_5V_3_6V, and
+        // MMC_OCR_1_65V_1_95V.
+        let window: u32 = (15..=23).map(|bit| 1u32 << bit).sum();
+        assert_eq!(window, 0x00ff_8000);
+        assert_eq!(
+            MULTIMEDIA_CARD_OPERATION_CONDITIONS_ARGUMENT,
+            (2 << 29) | window | (1 << 7)
+        );
+    }
+
+    /// The error mask is every card status bit whose type is `E`, rebuilt bit by bit from the
+    /// specification's table (FreeBSD's `mmcreg.h` carries the same types): bits 31 to 26, 24 to
+    /// 19, 16, 15 and 3.
+    #[test]
+    fn the_error_mask_is_every_card_status_bit_of_error_type() {
+        let error_bits = [31, 30, 29, 28, 27, 26, 24, 23, 22, 21, 20, 19, 16, 15, 3];
+        let mask = error_bits.iter().fold(0u32, |m, bit| m | (1 << bit));
+        assert_eq!(R1_ERROR_MASK, mask);
     }
 
     #[test]
