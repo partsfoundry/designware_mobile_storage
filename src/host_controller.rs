@@ -37,7 +37,7 @@
 //! # }
 //! ```
 
-use crate::command::{Command, Response, STOP_TRANSMISSION, UPDATE_CLOCK};
+use crate::command::{Command, Data, Response, STOP_TRANSMISSION, UPDATE_CLOCK};
 use crate::internal_direct_memory_access::{
     DirectMemoryAccessRegion, InternalDirectMemoryAccess, NoDirectMemoryAccess, PAGE_BYTES,
 };
@@ -135,8 +135,54 @@ pub enum Error {
         /// The bytes the data phase still owed.
         bytes_owed: u32,
     },
-    /// The buffer is not the size the command's data phase says.
-    BufferSize,
+    /// [`send_command`](HostController::send_command) was given a command with a data phase.
+    #[non_exhaustive]
+    UnexpectedDataPhase {
+        /// The command's index.
+        command: u8,
+    },
+    /// [`read_data`](HostController::read_data) or [`write_data`](HostController::write_data) was
+    /// given a command with no data phase.
+    #[non_exhaustive]
+    NoDataPhase {
+        /// The command's index.
+        command: u8,
+    },
+    /// [`read_data`](HostController::read_data) was given a write command, or
+    /// [`write_data`](HostController::write_data) a read command.
+    #[non_exhaustive]
+    WrongDirection {
+        /// The command's index.
+        command: u8,
+    },
+    /// The buffer is not the length of the command's data phase.
+    #[non_exhaustive]
+    BufferLength {
+        /// The command's index.
+        command: u8,
+        /// The bytes the data phase moves.
+        expected_bytes: u32,
+        /// The bytes the buffer holds.
+        buffer_bytes: usize,
+    },
+    /// The data phase is not a whole number of 32-bit words, which is all the controller moves.
+    #[non_exhaustive]
+    PartialWord {
+        /// The command's index.
+        command: u8,
+        /// The bytes the data phase moves.
+        bytes: u32,
+    },
+    /// The data phase is larger than the IDMAC region's data pages.
+    #[non_exhaustive]
+    RegionTooSmall {
+        /// The command's index.
+        command: u8,
+        /// The bytes the data phase moves.
+        bytes: u32,
+        /// The bytes the region's data pages hold.
+        capacity_bytes: u32,
+    },
     /// The card held `DAT0` busy past the deadline.
     Busy,
     /// The IDMAC stopped on a bus error or a descriptor it did not own.
@@ -181,7 +227,33 @@ impl core::fmt::Display for Error {
                 f,
                 "the data phase of command {command} timed out (status {status:#x}, {bytes_owed} bytes owed)"
             ),
-            Self::BufferSize => f.write_str("the buffer does not match the command's data phase"),
+            Self::UnexpectedDataPhase { command } => {
+                write!(f, "command {command} has a data phase")
+            }
+            Self::NoDataPhase { command } => write!(f, "command {command} has no data phase"),
+            Self::WrongDirection { command } => {
+                write!(f, "command {command} moves its data the other way")
+            }
+            Self::BufferLength {
+                command,
+                expected_bytes,
+                buffer_bytes,
+            } => write!(
+                f,
+                "the data phase of command {command} moves {expected_bytes} bytes, not {buffer_bytes}"
+            ),
+            Self::PartialWord { command, bytes } => write!(
+                f,
+                "the data phase of command {command} moves {bytes} bytes, not whole words"
+            ),
+            Self::RegionTooSmall {
+                command,
+                bytes,
+                capacity_bytes,
+            } => write!(
+                f,
+                "the data phase of command {command} moves {bytes} bytes, more than the {capacity_bytes} the region holds"
+            ),
             Self::Busy => f.write_str("the card stayed busy past the deadline"),
             Self::DirectMemoryAccess { command, status } => write!(
                 f,
@@ -712,7 +784,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// [`Error::ClockUpdate`] if the controller does not take either update; `BufferSize` is never
+    /// [`Error::ClockUpdate`] if the controller does not take either update; no buffer error is
     /// returned. A target no divider reaches runs at the slowest the controller has.
     pub fn set_clock(&mut self, hertz: u32) -> Result<u32, Error> {
         let divider = clock_divider(self.base_hertz, hertz).unwrap_or(255);
@@ -852,10 +924,13 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// Any of the command-phase errors, and [`Error::BufferSize`] if `command` has a data phase.
+    /// Any of the command-phase errors, and [`Error::UnexpectedDataPhase`] if `command` has a data
+    /// phase.
     pub fn send_command(&mut self, command: &Command) -> Result<[u32; 4], Error> {
         if command.data.is_some() {
-            return Err(Error::BufferSize);
+            return Err(Error::UnexpectedDataPhase {
+                command: command.index,
+            });
         }
         self.issue(command, None)
     }
@@ -866,7 +941,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// [`Error::BufferSize`] on a size mismatch or a write command; any command-phase error;
+    /// Before anything is sent: [`Error::NoDataPhase`], [`Error::WrongDirection`] for a write
+    /// command, [`Error::BufferLength`], [`Error::PartialWord`], and through the IDMAC
+    /// [`Error::RegionTooSmall`]. Then any command-phase error;
     /// [`Error::Data`], [`Error::DirectMemoryAccess`] or [`Error::DataTimeout`] from the data
     /// phase. After such an error on a multi-block command, the card has been sent `CMD12`, so it
     /// is back in the transfer state for the next command.
@@ -878,18 +955,14 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     /// [`HostController::read_data`] up to the end of its data phase, with no stop after a
     /// failure.
     fn read_data_phase(&mut self, command: &Command, buffer: &mut [u8]) -> Result<[u32; 4], Error> {
-        let Some(d) = command.data else {
-            return Err(Error::BufferSize);
-        };
-        if d.is_write
-            || buffer.len() as u64 != u64::from(d.total_bytes())
-            || !buffer.len().is_multiple_of(4)
-        {
-            return Err(Error::BufferSize);
-        }
+        let d = data_phase(command, false, buffer.len())?;
         if let Some(result) = self.with_engine(|host, engine| {
             if d.total_bytes() > engine.capacity() {
-                return Err(Error::BufferSize);
+                return Err(Error::RegionTooSmall {
+                    command: command.index,
+                    bytes: d.total_bytes(),
+                    capacity_bytes: engine.capacity(),
+                });
             }
             let response =
                 host.internal_direct_memory_access_transfer(engine, command, d.total_bytes())?;
@@ -934,18 +1007,14 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     /// [`HostController::write_data`] up to the end of its data phase and the card's busy, with no
     /// stop after a failure.
     fn write_data_phase(&mut self, command: &Command, buffer: &[u8]) -> Result<[u32; 4], Error> {
-        let Some(d) = command.data else {
-            return Err(Error::BufferSize);
-        };
-        if !d.is_write
-            || buffer.len() as u64 != u64::from(d.total_bytes())
-            || !buffer.len().is_multiple_of(4)
-        {
-            return Err(Error::BufferSize);
-        }
+        let d = data_phase(command, true, buffer.len())?;
         if let Some(result) = self.with_engine(|host, engine| {
             if d.total_bytes() > engine.capacity() {
-                return Err(Error::BufferSize);
+                return Err(Error::RegionTooSmall {
+                    command: command.index,
+                    bytes: d.total_bytes(),
+                    capacity_bytes: engine.capacity(),
+                });
             }
             engine.region_mut().write_bytes(PAGE_BYTES, buffer);
             let response =
@@ -1073,6 +1142,36 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         }
         result
     }
+}
+
+/// **The data phase of `command`, checked against a buffer of `buffer_bytes`** moving the data
+/// `is_write` says, before anything is sent. Each refusal names its own cause.
+fn data_phase(command: &Command, is_write: bool, buffer_bytes: usize) -> Result<Data, Error> {
+    let command_index = command.index;
+    let Some(d) = command.data else {
+        return Err(Error::NoDataPhase {
+            command: command_index,
+        });
+    };
+    if d.is_write != is_write {
+        return Err(Error::WrongDirection {
+            command: command_index,
+        });
+    }
+    if buffer_bytes as u64 != u64::from(d.total_bytes()) {
+        return Err(Error::BufferLength {
+            command: command_index,
+            expected_bytes: d.total_bytes(),
+            buffer_bytes,
+        });
+    }
+    if !d.total_bytes().is_multiple_of(4) {
+        return Err(Error::PartialWord {
+            command: command_index,
+            bytes: d.total_bytes(),
+        });
+    }
+    Ok(d)
 }
 
 /// The error a data phase's `RINTSTS` reports, if any: [`Error::Data`] for a CRC, start-bit,
@@ -1505,11 +1604,43 @@ mod tests {
         let mut buffer = [0u8; 1024];
         assert_eq!(
             h.read_data(&write, &mut buffer[..512]),
-            Err(Error::BufferSize)
+            Err(Error::WrongDirection {
+                command: WRITE_BLOCK
+            })
         );
-        assert_eq!(h.read_data(&read, &mut buffer), Err(Error::BufferSize));
-        assert_eq!(h.write_data(&read, &buffer[..512]), Err(Error::BufferSize));
-        assert_eq!(h.write_data(&write, &buffer), Err(Error::BufferSize));
+        assert_eq!(
+            h.read_data(&read, &mut buffer),
+            Err(Error::BufferLength {
+                command: 17,
+                expected_bytes: 512,
+                buffer_bytes: 1024
+            })
+        );
+        assert_eq!(
+            h.write_data(&read, &buffer[..512]),
+            Err(Error::WrongDirection { command: 17 })
+        );
+        assert_eq!(
+            h.write_data(&write, &buffer),
+            Err(Error::BufferLength {
+                command: WRITE_BLOCK,
+                expected_bytes: 512,
+                buffer_bytes: 1024
+            })
+        );
+        let six = Data {
+            block_bytes: 6,
+            blocks: 1,
+            is_write: false,
+        };
+        let partial = Command::with_data(17, 0, Response::R1, six);
+        assert_eq!(
+            h.read_data(&partial, &mut buffer[..6]),
+            Err(Error::PartialWord {
+                command: 17,
+                bytes: 6
+            })
+        );
         assert!(h.into_registers().commands.is_empty());
     }
 

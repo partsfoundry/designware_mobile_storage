@@ -129,19 +129,25 @@ fn a_transfer_that_is_empty_or_does_not_fit_the_card_is_refused_before_anything_
     let mut buffer = [[0u8; BLOCK_BYTES]; 1];
     assert_eq!(
         sd::read_blocks(&mut h, &card, 8192, &mut buffer),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::OutOfRange {
+            logical_block_address: 8192,
+            blocks: 1
+        })
     );
     assert_eq!(
         sd::read_blocks(&mut h, &card, 0, &mut buffer[..0]),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::NoBlocks)
     );
     assert_eq!(
         sd::write_blocks(&mut h, &card, 0, &[]),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::NoBlocks)
     );
     assert_eq!(
         sd::write_blocks(&mut h, &card, u64::MAX, &buffer),
-        Err(BlockTransferError::Range)
+        Err(BlockTransferError::OutOfRange {
+            logical_block_address: u64::MAX,
+            blocks: 1
+        })
     );
     assert_eq!(h.registers_mut().commands.len(), sent);
 }
@@ -910,12 +916,24 @@ fn a_call_that_does_not_match_the_commands_data_phase_is_refused_unsent() {
     );
     let without_data = Command::new(command::SEND_STATUS, 0, Response::R1);
     let mut buffer = [0u8; BLOCK_BYTES];
-    assert_eq!(h.send_command(&with_data), Err(Error::BufferSize));
+    assert_eq!(
+        h.send_command(&with_data),
+        Err(Error::UnexpectedDataPhase {
+            command: command::READ_SINGLE_BLOCK
+        })
+    );
     assert_eq!(
         h.read_data(&without_data, &mut buffer),
-        Err(Error::BufferSize)
+        Err(Error::NoDataPhase {
+            command: command::SEND_STATUS
+        })
     );
-    assert_eq!(h.write_data(&without_data, &buffer), Err(Error::BufferSize));
+    assert_eq!(
+        h.write_data(&without_data, &buffer),
+        Err(Error::NoDataPhase {
+            command: command::SEND_STATUS
+        })
+    );
     assert!(h.registers_mut().commands.is_empty());
 }
 
@@ -974,8 +992,39 @@ fn every_controller_error_displays_its_sentence() {
             "the data phase of command 18 timed out (status 0x200, 512 bytes owed)",
         ),
         (
-            Error::BufferSize,
-            "the buffer does not match the command's data phase",
+            Error::UnexpectedDataPhase { command: 13 },
+            "command 13 has a data phase",
+        ),
+        (
+            Error::NoDataPhase { command: 13 },
+            "command 13 has no data phase",
+        ),
+        (
+            Error::WrongDirection { command: 24 },
+            "command 24 moves its data the other way",
+        ),
+        (
+            Error::BufferLength {
+                command: 17,
+                expected_bytes: 512,
+                buffer_bytes: 1024,
+            },
+            "the data phase of command 17 moves 512 bytes, not 1024",
+        ),
+        (
+            Error::PartialWord {
+                command: 17,
+                bytes: 6,
+            },
+            "the data phase of command 17 moves 6 bytes, not whole words",
+        ),
+        (
+            Error::RegionTooSmall {
+                command: 18,
+                bytes: 8704,
+                capacity_bytes: 8192,
+            },
+            "the data phase of command 18 moves 8704 bytes, more than the 8192 the region holds",
         ),
         (Error::Busy, "the card stayed busy past the deadline"),
         (
@@ -1090,9 +1139,17 @@ fn every_card_error_displays_its_sentence() {
         assert_eq!(text(error), sentence);
     }
     let block_transfer_errors = [
+        (BlockTransferError::NoBlocks, "the buffer holds no block"),
         (
-            BlockTransferError::Range,
-            "the buffer holds no block, or the block range runs past what the card can address",
+            BlockTransferError::TooManyBlocks { blocks: 8_388_608 },
+            "8388608 blocks are more than one command moves",
+        ),
+        (
+            BlockTransferError::OutOfRange {
+                logical_block_address: 8192,
+                blocks: 2,
+            },
+            "2 blocks from block 8192 run past what the card addresses",
         ),
         (BlockTransferError::Host(Error::Busy), "the transfer failed"),
         (
@@ -1139,6 +1196,14 @@ fn a_wrapping_error_returns_its_controller_error_from_source() {
     let host = BlockTransferError::Host(inner);
     let source = host.source().expect("a host error has a source");
     assert_eq!(source.downcast_ref::<Error>(), Some(&inner));
-    assert!(BlockTransferError::Range.source().is_none());
+    assert!(BlockTransferError::NoBlocks.source().is_none());
+    assert!(
+        BlockTransferError::OutOfRange {
+            logical_block_address: 0,
+            blocks: 1
+        }
+        .source()
+        .is_none()
+    );
     assert!(Error::Busy.source().is_none());
 }

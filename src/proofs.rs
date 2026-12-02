@@ -591,7 +591,15 @@ fn a_queue_transfer_stays_inside_its_buffer() {
     } else {
         host.read_data(&command, &mut buffer[..length])
     };
-    assert!(result != Err(Error::BufferSize));
+    assert!(!matches!(
+        result,
+        Err(Error::UnexpectedDataPhase { .. }
+            | Error::NoDataPhase { .. }
+            | Error::WrongDirection { .. }
+            | Error::BufferLength { .. }
+            | Error::PartialWord { .. }
+            | Error::RegionTooSmall { .. })
+    ));
 }
 
 /// **The adversarial window, watching for a stop**: every read is the solver's, as in

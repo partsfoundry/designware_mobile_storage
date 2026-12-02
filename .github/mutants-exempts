@@ -28,13 +28,13 @@ src/command.rs:261 # start, hold and the index share no bit: the assertion after
 src/command.rs:262 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
 src/command.rs:295 # start, wait-previous and update-clock share no bit: the assertion below the constant
 src/command.rs:296 # start, wait-previous and update-clock share no bit: the assertion below the constant
-src/host_controller.rs:621 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
-src/host_controller.rs:622 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
-src/host_controller.rs:726 # card clock enable and low power share no bit: the assertion in registers.rs
-src/host_controller.rs:831 # the response CRC and response error bits share no bit: the assertion in registers.rs
-src/host_controller.rs:993 # the data error and data timeout masks share no bit: the assertion in registers.rs
-src/host_controller.rs:1022 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
-src/host_controller.rs:1031 # the data error and data timeout masks share no bit: the assertion in registers.rs
+src/host_controller.rs:693 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
+src/host_controller.rs:694 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
+src/host_controller.rs:798 # card clock enable and low power share no bit: the assertion in registers.rs
+src/host_controller.rs:903 # the response CRC and response error bits share no bit: the assertion in registers.rs
+src/host_controller.rs:1062 # the data error and data timeout masks share no bit: the assertion in registers.rs
+src/host_controller.rs:1091 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
+src/host_controller.rs:1100 # the data error and data timeout masks share no bit: the assertion in registers.rs
 src/internal_direct_memory_access.rs:524 # owned and chained share no bit: the assertion after the descriptor bits
 src/internal_direct_memory_access.rs:631 # `^` binds tighter than `|`, and IDMAC select and DMA enable share no bit: the assertion in registers.rs
 src/internal_direct_memory_access.rs:636 # IDMAC enable and fixed burst share no bit: the assertion in registers.rs
@@ -71,8 +71,8 @@ src/internal_direct_memory_access.rs:729 # `RESET ^ QUEUE_RESET` is their union 
 # Equivalent: the two comparisons differ only where both branches give the same value.
 src/card.rs:83 # a width of exactly 32 is clamped to 32 either way
 src/card.rs:90 # at `shift + width == 32` the next word's bits land at bit `width` and up, which the mask clears
-src/host_controller.rs:427 # a queue count equal to the depth is clamped to the depth either way
-src/host_controller.rs:434 # at `bytes == remaining` both branches return the same number
+src/host_controller.rs:499 # a queue count equal to the depth is clamped to the depth either way
+src/host_controller.rs:506 # at `bytes == remaining` both branches return the same number
 
 # Unreachable: `NoDirectMemoryAccess` is uninhabited, so no value exists to call these on.
 src/internal_direct_memory_access.rs:122 # a method of an uninhabited type is never called

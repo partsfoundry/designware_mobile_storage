@@ -27,6 +27,12 @@ sentence beside it.
   named fields are `#[non_exhaustive]`. A wrapped error beside other data is the field `source`.
   An error that wraps another returns it from `source` and no longer prints it in its own
   message, so a report that walks the chain prints each line once.
+- Breaking: each refusal of a buffer or a command has its own variant, with named fields, under
+  the same rule. `Error::BufferSize` becomes `UnexpectedDataPhase`, `NoDataPhase`,
+  `WrongDirection`, `BufferLength { expected_bytes, buffer_bytes }`, `PartialWord { bytes }` and
+  `RegionTooSmall { bytes, capacity_bytes }`, each naming its `command`.
+  `BlockTransferError::Range` becomes `NoBlocks`, `TooManyBlocks { blocks }` and
+  `OutOfRange { logical_block_address, blocks }`.
 - Breaking: `HostController::new` returns `NewControllerError`, which holds the width field and
   hands the register window back through `into_inner`. `Error::QueueWidth` and
   `HostController::new_returning_window` are gone.

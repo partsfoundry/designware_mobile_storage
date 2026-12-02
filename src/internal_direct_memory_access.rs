@@ -1103,13 +1103,20 @@ mod tests {
         assert_eq!(back, full);
         h.registers_mut().commands.clear();
         let mut big = vec![0u8; 17 * 512];
+        let too_small = |command| {
+            Err(BlockTransferError::Host(Error::RegionTooSmall {
+                command,
+                bytes: 17 * 512,
+                capacity_bytes: 16 * 512,
+            }))
+        };
         assert_eq!(
             sd::read_blocks(&mut h, &card, 0, big.as_chunks_mut().0),
-            Err(BlockTransferError::Host(Error::BufferSize))
+            too_small(18)
         );
         assert_eq!(
             sd::write_blocks(&mut h, &card, 0, big.as_chunks().0),
-            Err(BlockTransferError::Host(Error::BufferSize))
+            too_small(25)
         );
         assert!(h.registers_mut().commands.is_empty());
     }

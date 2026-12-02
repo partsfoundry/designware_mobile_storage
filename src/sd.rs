@@ -730,9 +730,23 @@ fn multimedia_card_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegi
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BlockTransferError {
-    /// The buffer holds no block, or the range runs past the card's end (or past what a 32-bit
-    /// address reaches).
-    Range,
+    /// The buffer holds no block.
+    NoBlocks,
+    /// The buffer holds more blocks than one command moves: its byte count must fit in 32 bits.
+    #[non_exhaustive]
+    TooManyBlocks {
+        /// The blocks the buffer holds.
+        blocks: usize,
+    },
+    /// The range runs past the card's last block, or, on a byte-addressed card, past what the
+    /// command's 32-bit byte address reaches.
+    #[non_exhaustive]
+    OutOfRange {
+        /// The range's first block.
+        logical_block_address: u64,
+        /// The blocks the buffer holds.
+        blocks: usize,
+    },
     /// The controller or the card failed.
     Host(Error),
     /// The card's R1 status reported an error.
@@ -746,8 +760,16 @@ pub enum BlockTransferError {
 impl core::fmt::Display for BlockTransferError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Range => f.write_str(
-                "the buffer holds no block, or the block range runs past what the card can address",
+            Self::NoBlocks => f.write_str("the buffer holds no block"),
+            Self::TooManyBlocks { blocks } => {
+                write!(f, "{blocks} blocks are more than one command moves")
+            }
+            Self::OutOfRange {
+                logical_block_address,
+                blocks,
+            } => write!(
+                f,
+                "{blocks} blocks from block {logical_block_address} run past what the card addresses"
             ),
             Self::Host(_) => f.write_str("the transfer failed"),
             Self::Status { status } => {
@@ -761,7 +783,10 @@ impl core::error::Error for BlockTransferError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Host(source) => Some(source),
-            Self::Range | Self::Status { .. } => None,
+            Self::NoBlocks
+            | Self::TooManyBlocks { .. }
+            | Self::OutOfRange { .. }
+            | Self::Status { .. } => None,
         }
     }
 }
@@ -807,30 +832,38 @@ fn data_command(argument: u32, blocks: u32, write: bool) -> Command {
     )
 }
 
-/// The block count and the address argument of a transfer of `len` bytes, once both are admitted.
+/// The block count and the address argument of a transfer of `count` blocks, once both are
+/// admitted.
 fn check(
     count: usize,
     card: &Card,
     logical_block_address: u64,
 ) -> Result<(u32, u32), BlockTransferError> {
-    // An empty buffer is refused here too: `can_address_blocks` admits no range of zero blocks.
+    if count == 0 {
+        return Err(BlockTransferError::NoBlocks);
+    }
     let blocks = count as u64;
-    // One refusal for both tests. A range `can_address_blocks` admits starts below 2^32 blocks
-    // on a block-addressed card and below 2^23 on a byte-addressed one, so its argument always
-    // fits; `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound.
+    if blocks > u64::from(u32::MAX) / BLOCK_BYTES as u64 {
+        return Err(BlockTransferError::TooManyBlocks { blocks: count });
+    }
+    // A range `can_address_blocks` admits starts below 2^32 blocks on a block-addressed card and
+    // below 2^23 on a byte-addressed one, so its argument always fits;
+    // `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound.
     match card.block_address_argument(logical_block_address) {
         Some(argument)
-            if blocks <= u64::from(u32::MAX) / BLOCK_BYTES as u64
-                && can_address_blocks(
-                    card.blocks,
-                    card.block_addressed,
-                    logical_block_address,
-                    blocks,
-                ) =>
+            if can_address_blocks(
+                card.blocks,
+                card.block_addressed,
+                logical_block_address,
+                blocks,
+            ) =>
         {
             Ok((blocks as u32, argument))
         }
-        _ => Err(BlockTransferError::Range),
+        _ => Err(BlockTransferError::OutOfRange {
+            logical_block_address,
+            blocks: count,
+        }),
     }
 }
 
@@ -858,7 +891,8 @@ fn check(
 ///
 /// # Errors
 ///
-/// [`BlockTransferError::Range`] before anything is sent; otherwise what the controller or the
+/// [`BlockTransferError::NoBlocks`], [`BlockTransferError::TooManyBlocks`] or
+/// [`BlockTransferError::OutOfRange`] before anything is sent; otherwise what the controller or the
 /// card reported.
 pub fn read_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     host: &mut HostController<R, D>,
@@ -994,8 +1028,14 @@ mod tests {
         let most = (u32::MAX / BLOCK_BYTES as u32) as usize;
         assert_eq!(most, 8_388_607);
         assert_eq!(check(most, &huge, 0), Ok((most as u32, 0)));
-        assert_eq!(check(most + 1, &huge, 0), Err(BlockTransferError::Range));
-        assert_eq!(check(most + 2, &huge, 0), Err(BlockTransferError::Range));
+        assert_eq!(
+            check(most + 1, &huge, 0),
+            Err(BlockTransferError::TooManyBlocks { blocks: most + 1 })
+        );
+        assert_eq!(
+            check(most + 2, &huge, 0),
+            Err(BlockTransferError::TooManyBlocks { blocks: most + 2 })
+        );
         assert_eq!(check(512, &huge, 0), Ok((512, 0)));
     }
 
@@ -1021,6 +1061,12 @@ mod tests {
         assert_eq!(bytes.block_address_argument(last + 1), None);
         assert_eq!(bytes.block_address_argument(1 << 55), None);
         assert_eq!(bytes.block_address_argument(u64::MAX), None);
-        assert_eq!(check(1, &bytes, last + 1), Err(BlockTransferError::Range));
+        assert_eq!(
+            check(1, &bytes, last + 1),
+            Err(BlockTransferError::OutOfRange {
+                logical_block_address: last + 1,
+                blocks: 1
+            })
+        );
     }
 }
