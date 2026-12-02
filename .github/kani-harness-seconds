@@ -1,13 +1,13 @@
-# Seconds each slow harness took on the hosted run at 818f6b4, two at a time. They balance the proof
+# Seconds each slow harness took on the hosted run at ec73e89, two at a time. They balance the proof
 # shards and prove nothing; a harness without a line is short.
-proofs::writing_a_block_sends_only_the_block_asked_for 405
-proofs::a_card_is_brought_up_only_through_every_step 312
-proofs::reading_a_block_never_writes_the_card_or_leaves_the_region 311
-proofs::a_bring_up_starts_over_from_whatever_a_failed_one_left 304
-proofs::each_bring_up_command_goes_to_a_card_state_that_accepts_it 304
-proofs::configuring_a_card_is_total_against_any_controller 267
-proofs::bringing_a_card_up_is_total_against_any_controller 169
-proofs::a_failed_multiple_block_data_phase_is_stopped 108
-proofs::a_queue_transfer_stays_inside_its_buffer 105
-proofs::a_card_that_keeps_reporting_busy_is_given_up_on_once_the_deadline_passes 51
-proofs::the_direct_memory_access_wait_returns_once_its_deadline_has_passed 21
+proofs::writing_a_block_sends_only_the_block_asked_for 398
+proofs::a_card_is_brought_up_only_through_every_step 315
+proofs::a_bring_up_starts_over_from_whatever_a_failed_one_left 302
+proofs::each_bring_up_command_goes_to_a_card_state_that_accepts_it 302
+proofs::reading_a_block_never_writes_the_card_or_leaves_the_region 302
+proofs::configuring_a_card_is_total_against_any_controller 261
+proofs::bringing_a_card_up_is_total_against_any_controller 172
+proofs::a_failed_multiple_block_data_phase_is_stopped 111
+proofs::a_queue_transfer_stays_inside_its_buffer 107
+proofs::a_card_that_keeps_reporting_busy_is_given_up_on_once_the_deadline_passes 52
+proofs::the_direct_memory_access_wait_returns_once_its_deadline_has_passed 22
