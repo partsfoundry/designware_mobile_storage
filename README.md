@@ -315,6 +315,9 @@ back, and never releases it under a controller that may still write it.
 - The driver takes the address an SD card publishes with `CMD3` as it comes. A card that published
   zero would get `CMD7` at zero, which deselects every card. The bring-up proofs assume a card
   publishes a nonzero address.
+- CI does not run the fuzz target in `fuzz/`. A crash input would be public before its fix, so the weekly run
+  fuzzes only crates that ship no `unsafe`, and `DirectMemoryAccessRegion` is an `unsafe trait` here. Run
+  it by hand: `cargo +nightly fuzz run <target>`, with the names from `cargo fuzz list`.
 
 ## Minimum Rust version
 
