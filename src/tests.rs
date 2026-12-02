@@ -944,10 +944,10 @@ fn text(e: impl core::fmt::Display) -> std::string::String {
     std::format!("{e}")
 }
 
-/// **Every controller error prints its own sentence**, with its fields where it has them, so a
-/// board transcript that stops on one says which and where.
+/// **Every reset, clock and command error prints its own sentence**, with its fields where it has
+/// them, so a board transcript that stops on one says which and where.
 #[test]
-fn every_controller_error_displays_its_sentence() {
+fn every_reset_clock_and_command_error_displays_its_sentence() {
     let host_errors = [
         (
             Error::ControlResetStuck { last_read: 0x7 },
@@ -983,6 +983,17 @@ fn every_controller_error_displays_its_sentence() {
             },
             "command 2 got a bad response (status 0x40)",
         ),
+    ];
+    for (error, sentence) in host_errors {
+        assert_eq!(text(error), sentence);
+    }
+}
+
+/// **Every data phase, busy and direct memory access error prints its own sentence**, with its
+/// fields, so a board transcript that stops on one says which and where.
+#[test]
+fn every_data_phase_busy_and_direct_memory_access_error_displays_its_sentence() {
+    let host_errors = [
         (
             Error::Data {
                 command: 18,
@@ -1173,11 +1184,11 @@ fn every_card_error_displays_its_sentence() {
             "the range of 1 block from block 8192 runs past the card's last block",
         ),
         (
-            BlockTransferError::PastCommandAddress {
+            BlockTransferError::PastCommandArgument {
                 logical_block_address: 8_388_608,
                 blocks: 3,
             },
-            "the range of 3 blocks from block 8388608 runs past what a 32-bit command address reaches",
+            "the range of 3 blocks from block 8388608 runs past what a 32-bit command argument reaches",
         ),
         (
             BlockTransferError::Host(Error::BusyAfterCommand { command: 24 }),
