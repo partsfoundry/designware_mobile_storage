@@ -292,7 +292,7 @@ back, and never releases it under a controller that may still write it.
   asked, and nothing watches it. Hot removal is untested on a board, and a card pulled during a
   transfer surfaces as `NoResponse`. No write-protect handling.
 - After a failed multi-block transfer the driver sends `CMD12` itself. That sequence has run only
-  against the simulated card, until a board confirms it on a read interrupted by an error.
+  against the simulated card.
 - The default deadlines come from the SD specification, not from busy times measured on a board.
   `HostController::set_deadlines` lengthens them.
 - The driver refuses a 16- or 64-bit FIFO. The IDMAC builds only 32-bit descriptors, so its region
@@ -300,24 +300,20 @@ back, and never releases it under a controller that may still write it.
 - Both the polled path and the IDMAC have read and written a microSD card on a board, the writes
   only to the sectors before the first partition. No eMMC has run on either path.
 - The IDMAC moves at most its region's data pages per command and copies through them once each way.
-- The proof that the card clock stays at or below the target covers a 50 megahertz base only. For a
-  base the solver picks, the comparison builds two symbolic 32-bit divisions. That ran past five
-  minutes with every solver tried and with the base bounded to 2^28.
+- The proof that the card clock stays at or below the target covers a 50 megahertz base only. With a
+  symbolic base, every solver tried ran past five minutes, even with the base bounded to 2^28.
 - A clock that never passes a deadline hangs the wait on it. The trait promises microseconds, and
   the driver has no other way to tell a slow controller from a dead one.
 - The block harnesses move one block, and through the IDMAC only. The proof of the polled path's FIFO
-  loop covers data phases of 16 bytes or less, because a 512-byte block took too many FIFO steps for
-  the solver. The host tests move whole blocks and multi-block transfers when reading and when writing. They use a 32-
-  and a 48-word FIFO and a confused fill count.
+  loop covers data phases of 16 bytes or less, because the solver could not finish a 512-byte block. The host tests move whole blocks and multi-block transfers both ways, with 32- and
+  48-word FIFOs and a confused fill count.
 - The proofs show that identification walks the card state machine in order. Nothing proves that it
-  reads the right capacity or tells SD from SD High Capacity (SDHC). The host tests check that
-  against simulated SD, SDHC and eMMC cards.
+  reads the right capacity or tells SD from SD High Capacity (SDHC). The host tests check that.
 - The driver takes the address an SD card publishes with `CMD3` as it comes. A card that published
   zero would get `CMD7` at zero, which deselects every card. The bring-up proofs assume a card
   publishes a nonzero address.
-- CI does not run the fuzz target in `fuzz/`. A crash input would be public before its fix, so the weekly run
-  fuzzes only crates that ship no `unsafe`, and `DirectMemoryAccessRegion` is an `unsafe trait` here. Run
-  it by hand: `cargo +nightly fuzz run <target>`, with the names from `cargo fuzz list`.
+- CI does not run the fuzz target, because crash inputs are public and `DirectMemoryAccessRegion` is an
+  `unsafe trait`. Run it by hand: `cargo +nightly fuzz run <target>`, with names from `cargo fuzz list`.
 
 ## Minimum Rust version
 
