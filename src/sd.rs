@@ -156,7 +156,7 @@ pub enum InitializationError {
         /// The last operation conditions register (OCR) the card reported.
         operation_conditions: u32,
     },
-    /// `CMD2`, `CMD3`, `CMD9` or `CMD7` failed.
+    /// `CMD8` failed with anything but no response, or `CMD2`, `CMD3`, `CMD9` or `CMD7` failed.
     #[non_exhaustive]
     Identify {
         /// The command's index.
@@ -384,7 +384,8 @@ fn r1_ok(index: u8, r1: u32) -> Result<(), InitializationError> {
 /// - [`InitializationError::InterfaceCondition`] if `CMD8` echoes the wrong pattern.
 /// - [`InitializationError::NoCard`] if neither `ACMD41` nor `CMD1` is answered.
 /// - [`InitializationError::PowerUp`] if the card stays busy past the power-up deadline.
-/// - [`InitializationError::Identify`] if `CMD2`, `CMD3`, `CMD9` or `CMD7` fails.
+/// - [`InitializationError::Identify`] if `CMD8` fails with anything but no response (a card that
+///   does not answer it is an older one), or if `CMD2`, `CMD3`, `CMD9` or `CMD7` fails.
 /// - [`InitializationError::Capacity`] if the CSD decodes to no capacity.
 /// - [`InitializationError::Configure`] if setting the bus width or the block length, or reading
 ///   `EXT_CSD`, fails.
@@ -566,11 +567,13 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
             source: e,
         })?;
     r1_ok(command::SELECT_CARD, r1[0])?;
-    host.wait_not_busy()
-        .map_err(|e| InitializationError::Identify {
-            command: command::SELECT_CARD,
-            source: e,
-        })?;
+    host.wait_not_busy(Error::BusyAfterCommand {
+        command: command::SELECT_CARD,
+    })
+    .map_err(|e| InitializationError::Identify {
+        command: command::SELECT_CARD,
+        source: e,
+    })?;
     Ok((
         card_identification_raw,
         relative_card_address,
@@ -770,9 +773,12 @@ pub enum BlockTransferError {
     },
     /// The controller or the card failed.
     Host(Error),
-    /// The card's R1 status reported an error.
+    /// The card status a command returned reported an error: the R1 of the transfer command, or
+    /// the status `CMD13` reads once a write is programmed.
     #[non_exhaustive]
     Status {
+        /// The index of the command whose response carried the status.
+        command: u8,
         /// The card status the R1 response carried.
         status: u32,
     },
@@ -784,7 +790,7 @@ impl core::fmt::Display for BlockTransferError {
             Self::NoBlocks => f.write_str("the buffer holds no block"),
             Self::TooManyBlocks { blocks } => write!(
                 f,
-                "{blocks} blocks are more than the {MOST_BLOCKS_PER_COMMAND} one command moves"
+                "{blocks} blocks are more than the {MAXIMUM_BLOCKS_PER_COMMAND} one command moves"
             ),
             Self::OutOfRange {
                 logical_block_address,
@@ -803,8 +809,8 @@ impl core::fmt::Display for BlockTransferError {
                 BlockCount(*blocks)
             ),
             Self::Host(_) => f.write_str("the transfer failed"),
-            Self::Status { status } => {
-                write!(f, "the card reported an error (status {status:#x})")
+            Self::Status { command, status } => {
+                write!(f, "CMD{command} reported a card error (status {status:#x})")
             }
         }
     }
@@ -824,7 +830,7 @@ impl core::error::Error for BlockTransferError {
 }
 
 /// The most blocks one command moves: `BYTCNT` is a 32-bit byte count.
-const MOST_BLOCKS_PER_COMMAND: u32 = u32::MAX / BLOCK_BYTES as u32;
+const MAXIMUM_BLOCKS_PER_COMMAND: u32 = u32::MAX / BLOCK_BYTES as u32;
 
 /// A count of blocks, printed with the noun that agrees with it.
 struct BlockCount(usize);
@@ -908,7 +914,7 @@ fn check(
         return Err(BlockTransferError::NoBlocks);
     }
     let blocks = count as u64;
-    if blocks > u64::from(MOST_BLOCKS_PER_COMMAND) {
+    if blocks > u64::from(MAXIMUM_BLOCKS_PER_COMMAND) {
         return Err(BlockTransferError::TooManyBlocks { blocks: count });
     }
     if !is_inside_card(card.blocks, logical_block_address, blocks) {
@@ -918,8 +924,10 @@ fn check(
         });
     }
     // A range inside the command address starts below 2^32 blocks on a block-addressed card and
-    // below 2^23 on a byte-addressed one, so its argument always fits;
-    // `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound.
+    // below 2^23 on a byte-addressed one, so its argument always fits.
+    // `an_admitted_range_is_inside_the_card_and_the_command_argument` proves the bound for
+    // `can_address_blocks`, which is `is_inside_card` and `is_inside_command_address` together:
+    // the two checks this function makes.
     match card.block_address_argument(logical_block_address) {
         Some(argument)
             if is_inside_command_address(card.block_addressed, logical_block_address, blocks) =>
@@ -977,14 +985,15 @@ pub fn read_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     buffer: &mut [[u8; BLOCK_BYTES]],
 ) -> Result<(), BlockTransferError> {
     let (blocks, argument) = check(buffer.len(), card, logical_block_address)?;
+    let transfer = data_command(argument, blocks, false);
     let r1 = host
-        .read_data(
-            &data_command(argument, blocks, false),
-            buffer.as_flattened_mut(),
-        )
+        .read_data(&transfer, buffer.as_flattened_mut())
         .map_err(BlockTransferError::Host)?;
     if r1[0] & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status { status: r1[0] });
+        return Err(BlockTransferError::Status {
+            command: transfer.index,
+            status: r1[0],
+        });
     }
     Ok(())
 }
@@ -1004,11 +1013,15 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     buffer: &[[u8; BLOCK_BYTES]],
 ) -> Result<(), BlockTransferError> {
     let (blocks, argument) = check(buffer.len(), card, logical_block_address)?;
+    let transfer = data_command(argument, blocks, true);
     let r1 = host
-        .write_data(&data_command(argument, blocks, true), buffer.as_flattened())
+        .write_data(&transfer, buffer.as_flattened())
         .map_err(BlockTransferError::Host)?;
     if r1[0] & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status { status: r1[0] });
+        return Err(BlockTransferError::Status {
+            command: transfer.index,
+            status: r1[0],
+        });
     }
     // The card has the data; ask whether it took it (a write error is reported in the status
     // after the transfer, not in the R1 that started it).
@@ -1020,7 +1033,10 @@ pub fn write_blocks<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         ))
         .map_err(BlockTransferError::Host)?[0];
     if status & R1_ERROR_MASK != 0 {
-        return Err(BlockTransferError::Status { status });
+        return Err(BlockTransferError::Status {
+            command: command::SEND_STATUS,
+            status,
+        });
     }
     Ok(())
 }

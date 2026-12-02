@@ -35,7 +35,11 @@ sentence beside it.
   `OutOfRange { logical_block_address, blocks }` for a range past the card's last block, and
   `PastCommandAddress { logical_block_address, blocks }` for a range on the card past what the
   32-bit command address reaches. `Error::ResetStuck` becomes `ControlResetStuck` and
-  `BusModeResetStuck`, by the register whose reset bit stayed set.
+  `BusModeResetStuck`, by the register whose reset bit stayed set. `Error::Busy` becomes
+  `BusyBeforeCommand { command }`, for a card still busy when a command is due, and
+  `BusyAfterCommand { command }`, for a card that does not finish the command's busy.
+  `BlockTransferError::Status` names its `command`: the transfer command, or `CMD13` for the
+  status read after a write. `InitializationError::Identify` also covers a failed `CMD8`.
 - Breaking: `HostController::new` returns `NewControllerError`, which holds the width field and
   hands the register window back through `into_inner`. `Error::QueueWidth` and
   `HostController::new_returning_window` are gone.
@@ -53,7 +57,7 @@ sentence beside it.
   their fields still readable, and `Data::new` builds a data phase.
 - Breaking: `sd::read_blocks` and `sd::write_blocks` take slices of blocks, `&mut [[u8; 512]]`
   and `&[[u8; 512]]`, so a caller cannot pass a partial block. `BlockTransferError::Length` is
-  gone, and an empty buffer gets `Range`. A caller with bytes uses `as_chunks_mut`.
+  gone, and an empty buffer gets `NoBlocks`. A caller with bytes uses `as_chunks_mut`.
 - Breaking: the bus width is `sd::BusWidth` (`One`, `Four`, `Eight`), taken by `identify` and
   reported by `Card::bus_width`, in place of a bare `u8` that accepted any number.
   `BusWidth::from_lines` reads a device tree's `bus-width`.

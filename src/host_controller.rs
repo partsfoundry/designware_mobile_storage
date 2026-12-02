@@ -190,8 +190,20 @@ pub enum Error {
         /// The bytes the region's data pages hold.
         capacity_bytes: u32,
     },
-    /// The card held `DAT0` busy past the deadline.
-    Busy,
+    /// The card still held `DAT0` busy past the deadline when a command was due: an earlier
+    /// command had not finished.
+    #[non_exhaustive]
+    BusyBeforeCommand {
+        /// The index of the command that was not sent.
+        command: u8,
+    },
+    /// The card held `DAT0` busy past the deadline after a command: it did not finish
+    /// programming a write, or the busy of an R1b command.
+    #[non_exhaustive]
+    BusyAfterCommand {
+        /// The command's index.
+        command: u8,
+    },
     /// The IDMAC stopped on a bus error or a descriptor it did not own.
     #[non_exhaustive]
     DirectMemoryAccess {
@@ -268,7 +280,14 @@ impl core::fmt::Display for Error {
                 f,
                 "the data phase of command {command} moves {data_bytes} bytes, more than the {capacity_bytes} the region holds"
             ),
-            Self::Busy => f.write_str("the card stayed busy past the deadline"),
+            Self::BusyBeforeCommand { command } => write!(
+                f,
+                "the card stayed busy past the deadline before command {command}"
+            ),
+            Self::BusyAfterCommand { command } => write!(
+                f,
+                "the card stayed busy past the deadline after command {command}"
+            ),
             Self::DirectMemoryAccess { command, status } => write!(
                 f,
                 "the internal DMA controller stopped during command {command} (status {status:#x})"
@@ -641,12 +660,12 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// If the last transfer could not stop the IDMAC (it reported [`Error::ControlResetStuck`] or
     /// [`Error::BusModeResetStuck`]), this stops it again first. If that clears, the region is
-    /// released with the controller. If it does not, the region is leaked (`core::mem::forget`) rather than released under a
-    /// controller that may still write it, and the window still comes back. Dropping the
-    /// controller does the same without the second stop: a region the IDMAC may still reach is
-    /// leaked. Leaking the controller itself leaks the region with it, which is sound for the same
-    /// reason: the memory is never handed back, so nothing else can be given it while the IDMAC
-    /// runs.
+    /// released with the controller. If it does not, the region is leaked (`core::mem::forget`)
+    /// rather than released under a controller that may still write it, and the window still
+    /// comes back. Dropping the controller does the same without the second stop: a region the
+    /// IDMAC may still reach is leaked. Leaking the controller itself leaks the region with it,
+    /// which is sound for the same reason: the memory is never handed back, so nothing else can be
+    /// given it while the IDMAC runs.
     pub fn into_registers(mut self) -> R {
         if self
             .direct_memory_access
@@ -830,14 +849,14 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// # Errors
     ///
-    /// [`Error::Busy`] past [`Deadlines::busy_microseconds`].
-    pub(crate) fn wait_not_busy(&mut self) -> Result<(), Error> {
+    /// `busy` past [`Deadlines::busy_microseconds`].
+    pub(crate) fn wait_not_busy(&mut self, busy: Error) -> Result<(), Error> {
         if self.is_condition_met_within(self.deadlines.busy_microseconds, |window| {
             window.read(registers::STATUS_REGISTER) & registers::STATUS_DATA_BUSY == 0
         }) {
             Ok(())
         } else {
-            Err(Error::Busy)
+            Err(busy)
         }
     }
 
@@ -849,7 +868,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         command: &Command,
         internal_direct_memory_access_chain: Option<u32>,
     ) -> Result<[u32; 4], Error> {
-        self.wait_not_busy()?;
+        self.wait_not_busy(Error::BusyBeforeCommand {
+            command: command.index,
+        })?;
         if let Some(d) = command.data {
             self.registers
                 .write(registers::BYTE_COUNT_REGISTER, d.total_bytes());
@@ -939,7 +960,8 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     /// # Errors
     ///
     /// - [`Error::UnexpectedDataPhase`] if `command` has a data phase, before anything is sent.
-    /// - [`Error::Busy`] if the card holds `DAT0` busy past the deadline before the command.
+    /// - [`Error::BusyBeforeCommand`] if the card holds `DAT0` busy past the deadline before the
+    ///   command.
     /// - [`Error::CommandNotTaken`], [`Error::CommandTimeout`], [`Error::NoResponse`] or
     ///   [`Error::BadResponse`] from the command phase.
     pub fn send_command(&mut self, command: &Command) -> Result<[u32; 4], Error> {
@@ -968,7 +990,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     ///
     /// Then, before the command:
     ///
-    /// - [`Error::Busy`] if the card holds `DAT0` busy past the deadline.
+    /// - [`Error::BusyBeforeCommand`] if the card holds `DAT0` busy past the deadline.
     /// - [`Error::ControlResetStuck`] if the FIFO's reset does not clear.
     /// - [`Error::BusModeResetStuck`], through the IDMAC, if its reset does not clear when it is
     ///   armed.
@@ -1031,8 +1053,8 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     /// # Errors
     ///
     /// As [`HostController::read_data`], except that [`Error::WrongDirection`] means `command` is a
-    /// read command; and after the data phase, [`Error::Busy`] if the card holds `DAT0` busy past
-    /// the deadline while it programs the data.
+    /// read command; and after the data phase, [`Error::BusyAfterCommand`] if the card holds `DAT0`
+    /// busy past the deadline while it programs the data.
     pub fn write_data(&mut self, command: &Command, buffer: &[u8]) -> Result<[u32; 4], Error> {
         let result = self.write_data_phase(command, buffer);
         self.stopped_after_failure(command, result)
@@ -1053,7 +1075,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             engine.region_mut().write_bytes(PAGE_BYTES, buffer);
             let response =
                 host.internal_direct_memory_access_transfer(engine, command, d.total_bytes())?;
-            host.wait_not_busy()?;
+            host.wait_not_busy(Error::BusyAfterCommand {
+                command: command.index,
+            })?;
             Ok(response)
         }) {
             return result;
@@ -1078,7 +1102,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             );
         }
         self.finish(command)?;
-        self.wait_not_busy()?;
+        self.wait_not_busy(Error::BusyAfterCommand {
+            command: command.index,
+        })?;
         Ok(response)
     }
 
@@ -1171,7 +1197,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
                 == 0
         {
             let _ = self.start_command(&Command::new(STOP_TRANSMISSION, 0, Response::R1b));
-            let _ = self.wait_not_busy();
+            let _ = self.wait_not_busy(Error::BusyAfterCommand {
+                command: STOP_TRANSMISSION,
+            });
             let _ = self.reset_queue();
         }
         result
@@ -1518,8 +1546,8 @@ mod tests {
         assert_ne!(BUSY_DEADLINE_MICROSECONDS % 7, 0);
         let mut h = take(simulator);
         assert_eq!(
-            within_ten_seconds(move || h.wait_not_busy()),
-            Err(Error::Busy)
+            within_ten_seconds(move || h.wait_not_busy(Error::BusyAfterCommand { command: 24 })),
+            Err(Error::BusyAfterCommand { command: 24 })
         );
     }
 
@@ -1902,12 +1930,18 @@ mod tests {
         deadlines.busy_microseconds = 3 * BUSY_DEADLINE_MICROSECONDS;
         h.set_deadlines(deadlines);
         let start = h.registers_mut().now_microseconds();
-        assert_eq!(h.wait_not_busy(), Err(Error::Busy));
+        assert_eq!(
+            h.wait_not_busy(Error::BusyAfterCommand { command: 24 }),
+            Err(Error::BusyAfterCommand { command: 24 })
+        );
         assert!(h.registers_mut().now_microseconds() - start > 3 * BUSY_DEADLINE_MICROSECONDS);
         deadlines.busy_microseconds = 10_000;
         h.set_deadlines(deadlines);
         let start = h.registers_mut().now_microseconds();
-        assert_eq!(h.wait_not_busy(), Err(Error::Busy));
+        assert_eq!(
+            h.wait_not_busy(Error::BusyAfterCommand { command: 24 }),
+            Err(Error::BusyAfterCommand { command: 24 })
+        );
         assert!(h.registers_mut().now_microseconds() - start < BUSY_DEADLINE_MICROSECONDS);
     }
 

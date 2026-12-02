@@ -504,7 +504,7 @@ fn sending_a_command_is_total_against_any_controller() {
                 assert!(response[1] == 0 && response[2] == 0 && response[3] == 0);
             }
         }
-        Err(Error::Busy) => {}
+        Err(Error::BusyBeforeCommand { command: index }) => assert!(index == command.index),
         Err(Error::CommandNotTaken { command: index } | Error::NoResponse { command: index }) => {
             assert!(index == command.index);
         }

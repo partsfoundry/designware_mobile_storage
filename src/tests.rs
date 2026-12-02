@@ -689,7 +689,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let mut one = [0u8; BLOCK_BYTES];
     assert!(matches!(
         sd::read_blocks(&mut h, &card, 0, one.as_chunks_mut().0),
-        Err(BlockTransferError::Status { .. })
+        Err(BlockTransferError::Status { command: 17, .. })
     ));
     // A single-block write is CMD24; its R1, then the status after programming, are each
     // checked.
@@ -701,7 +701,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     assert!(matches!(
         sd::write_blocks(&mut h, &card, 9, one.as_chunks().0),
-        Err(BlockTransferError::Status { .. })
+        Err(BlockTransferError::Status { command: 24, .. })
     ));
     let mut h = faulty(
         CardKind::SdHighCapacity,
@@ -711,7 +711,7 @@ fn a_status_error_on_a_transfer_is_reported_not_swallowed() {
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     assert!(matches!(
         sd::write_blocks(&mut h, &card, 9, one.as_chunks().0),
-        Err(BlockTransferError::Status { .. })
+        Err(BlockTransferError::Status { command: 13, .. })
     ));
     let mut h = host(CardKind::SdHighCapacity, 8192);
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
@@ -885,7 +885,10 @@ fn the_error_enums_display_and_implement_the_error_trait() {
     fn text<E: core::error::Error>(e: E) -> std::string::String {
         std::format!("{e}")
     }
-    assert_eq!(text(Error::Busy), "the card stayed busy past the deadline");
+    assert_eq!(
+        text(Error::BusyBeforeCommand { command: 17 }),
+        "the card stayed busy past the deadline before command 17"
+    );
     assert_eq!(
         text(InitializationError::GoIdle(Error::NoResponse {
             command: 0
@@ -1030,7 +1033,14 @@ fn every_controller_error_displays_its_sentence() {
             },
             "the data phase of command 18 moves 8704 bytes, more than the 8192 the region holds",
         ),
-        (Error::Busy, "the card stayed busy past the deadline"),
+        (
+            Error::BusyBeforeCommand { command: 17 },
+            "the card stayed busy past the deadline before command 17",
+        ),
+        (
+            Error::BusyAfterCommand { command: 24 },
+            "the card stayed busy past the deadline after command 24",
+        ),
         (
             Error::DirectMemoryAccess {
                 command: 25,
@@ -1169,10 +1179,16 @@ fn every_card_error_displays_its_sentence() {
             },
             "the range of 3 blocks from block 8388608 runs past what a 32-bit command address reaches",
         ),
-        (BlockTransferError::Host(Error::Busy), "the transfer failed"),
         (
-            BlockTransferError::Status { status: 0x400000 },
-            "the card reported an error (status 0x400000)",
+            BlockTransferError::Host(Error::BusyAfterCommand { command: 24 }),
+            "the transfer failed",
+        ),
+        (
+            BlockTransferError::Status {
+                command: 18,
+                status: 0x400000,
+            },
+            "CMD18 reported a card error (status 0x400000)",
         ),
     ];
     for (error, sentence) in block_transfer_errors {
@@ -1223,5 +1239,5 @@ fn a_wrapping_error_returns_its_controller_error_from_source() {
         .source()
         .is_none()
     );
-    assert!(Error::Busy.source().is_none());
+    assert!(Error::BusyAfterCommand { command: 24 }.source().is_none());
 }

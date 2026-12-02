@@ -9,8 +9,8 @@ admits the block.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -912,7 +912,7 @@
-     if blocks > u64::from(MOST_BLOCKS_PER_COMMAND) {
+@@ -917,7 +917,7 @@
+     if blocks > u64::from(MAXIMUM_BLOCKS_PER_COMMAND) {
          return Err(BlockTransferError::TooManyBlocks { blocks: count });
      }
 -    if !is_inside_card(card.blocks, logical_block_address, blocks) {
