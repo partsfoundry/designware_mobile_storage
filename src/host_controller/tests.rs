@@ -322,7 +322,7 @@ fn a_response_crc_error_is_a_bad_response() {
     h.send_command(&Command::new(0, 0, Response::None)).unwrap();
     assert!(matches!(
         h.send_command(&Command::new(SEND_INTERFACE_CONDITION, 0x1aa, Response::R7)),
-        Err(Error::BadResponse { command: SEND_INTERFACE_CONDITION, status: s }) if s & registers::RAW_INTERRUPT_RESPONSE_CRC_ERROR != 0
+        Err(Error::BadResponse { command: SEND_INTERFACE_CONDITION, raw_interrupt_status: s }) if s & registers::RAW_INTERRUPT_RESPONSE_CRC_ERROR != 0
     ));
 }
 
@@ -612,7 +612,7 @@ fn a_data_error_at_the_end_of_a_write_is_reported_promptly() {
     let start = h.registers_mut().now_microseconds();
     assert!(matches!(
         sd::write_blocks(&mut h, &card, 1, ([0u8; 512]).as_chunks().0),
-        Err(BlockTransferError::Host(Error::Data { command: 24, status: raw_interrupt_status })) if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
+        Err(BlockTransferError::Host(Error::Data { command: 24, raw_interrupt_status })) if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0
     ));
     assert!(h.registers_mut().now_microseconds() - start < DATA_DEADLINE_MICROSECONDS);
 }
@@ -788,7 +788,7 @@ fn a_read_data_timeout_is_reported_as_a_timeout() {
     let mut block = [0u8; 512];
     assert!(matches!(
         sd::read_blocks(&mut h, &card, 1, block.as_chunks_mut().0),
-        Err(BlockTransferError::Host(Error::DataTimeout { command: 17, status: raw_interrupt_status, bytes_owed: 512 }))
+        Err(BlockTransferError::Host(Error::DataTimeout { command: 17, raw_interrupt_status, bytes_owed: 512 }))
             if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_READ_TIMEOUT != 0
     ));
     assert!(h.registers_mut().now_microseconds() - start < DATA_DEADLINE_MICROSECONDS);

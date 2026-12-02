@@ -3,6 +3,15 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.6
+
+- Breaking: names ruled 2026-12-02. The error field `status` says which register it holds:
+  `raw_interrupt_status` in `Error::CommandTimeout`, `BadResponse`, `Data` and `DataTimeout`,
+  `internal_direct_memory_access_status` in `Error::DirectMemoryAccess`, and `card_status` in
+  `InitializationError::Status` and `BlockTransferError::Status`. The field `bus_address` of
+  `NewEngineErrorKind::Alignment` and `AboveFourGibibytes` is `direct_memory_access_bus_address`.
+  `NewEngineErrorKind::Addressing64` is `SixtyFourBitAddressing`.
+
 ## 0.1.0-pre.5
 
 - The crate cites hardware facts from OpenBSD, NetBSD and FreeBSD, the Secure Digital (SD)

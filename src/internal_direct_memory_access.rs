@@ -248,12 +248,12 @@ pub enum NewEngineErrorKind {
         interface_field: u32,
     },
     /// `HCON` says the IDMAC uses 64-bit addresses, whose descriptors this driver does not build.
-    Addressing64,
+    SixtyFourBitAddressing,
     /// The region does not start on a page.
     #[non_exhaustive]
     Alignment {
         /// The region's bus address.
-        bus_address: u64,
+        direct_memory_access_bus_address: u64,
     },
     /// The region is not a descriptor page and 1 to [`MAXIMUM_DESCRIPTORS`] data pages.
     #[non_exhaustive]
@@ -265,7 +265,7 @@ pub enum NewEngineErrorKind {
     #[non_exhaustive]
     AboveFourGibibytes {
         /// The region's bus address.
-        bus_address: u64,
+        direct_memory_access_bus_address: u64,
     },
 }
 
@@ -276,16 +276,26 @@ impl core::fmt::Display for NewEngineErrorKind {
                 f,
                 "the controller has no internal DMA controller (field {interface_field})"
             ),
-            Self::Addressing64 => f.write_str("64-bit descriptors are not supported"),
-            Self::Alignment { bus_address } => {
-                write!(f, "the region at {bus_address:#x} does not start on a page")
+            Self::SixtyFourBitAddressing => f.write_str("64-bit descriptors are not supported"),
+            Self::Alignment {
+                direct_memory_access_bus_address,
+            } => {
+                write!(
+                    f,
+                    "the region at {direct_memory_access_bus_address:#x} does not start on a page"
+                )
             }
             Self::Size { bytes } => write!(
                 f,
                 "a region of {bytes} bytes is not a descriptor page and data pages"
             ),
-            Self::AboveFourGibibytes { bus_address } => {
-                write!(f, "the region at {bus_address:#x} reaches above 4 GiB")
+            Self::AboveFourGibibytes {
+                direct_memory_access_bus_address,
+            } => {
+                write!(
+                    f,
+                    "the region at {direct_memory_access_bus_address:#x} reaches above 4 GiB"
+                )
             }
         }
     }
@@ -371,11 +381,13 @@ fn admit<D: DirectMemoryAccessRegion>(
         });
     }
     if registers::uses_64_bit_direct_memory_access(id.hardware_configuration) {
-        return Err(NewEngineErrorKind::Addressing64);
+        return Err(NewEngineErrorKind::SixtyFourBitAddressing);
     }
     let base = region.direct_memory_access_bus_address();
     if !base.is_multiple_of(u64::from(PAGE_BYTES)) {
-        return Err(NewEngineErrorKind::Alignment { bus_address: base });
+        return Err(NewEngineErrorKind::Alignment {
+            direct_memory_access_bus_address: base,
+        });
     }
     let bytes = region.bytes();
     let pages = bytes / PAGE_BYTES;
@@ -383,10 +395,14 @@ fn admit<D: DirectMemoryAccessRegion>(
         return Err(NewEngineErrorKind::Size { bytes });
     }
     let Ok(bus_address) = u32::try_from(base) else {
-        return Err(NewEngineErrorKind::AboveFourGibibytes { bus_address: base });
+        return Err(NewEngineErrorKind::AboveFourGibibytes {
+            direct_memory_access_bus_address: base,
+        });
     };
     if bus_address.checked_add(bytes - 1).is_none() {
-        return Err(NewEngineErrorKind::AboveFourGibibytes { bus_address: base });
+        return Err(NewEngineErrorKind::AboveFourGibibytes {
+            direct_memory_access_bus_address: base,
+        });
     }
     Ok((bus_address, bytes))
 }
@@ -666,14 +682,14 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_ERROR_MASK != 0 {
                 return Err(Error::Data {
                     command: command.index,
-                    status: raw_interrupt_status,
+                    raw_interrupt_status,
                 });
             }
             if raw_interrupt_status & registers::RAW_INTERRUPT_DATA_TIMEOUT_MASK != 0 {
                 let owed = engine.owed(count);
                 return Err(Error::DataTimeout {
                     command: command.index,
-                    status: raw_interrupt_status,
+                    raw_interrupt_status,
                     bytes_owed: owed,
                 });
             }
@@ -686,7 +702,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             {
                 return Err(Error::DirectMemoryAccess {
                     command: command.index,
-                    status: internal_direct_memory_access_status,
+                    internal_direct_memory_access_status,
                 });
             }
             let now_owned = engine.owned(count);
@@ -701,7 +717,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
                 let owed = engine.owed(count);
                 return Err(Error::DataTimeout {
                     command: command.index,
-                    status: raw_interrupt_status,
+                    raw_interrupt_status,
                     bytes_owed: owed,
                 });
             }
@@ -909,19 +925,19 @@ mod tests {
         assert_eq!(
             new(0xffff_f000, 2),
             Err(NewEngineErrorKind::AboveFourGibibytes {
-                bus_address: 0xffff_f000
+                direct_memory_access_bus_address: 0xffff_f000
             })
         );
         assert_eq!(
             new(0x1_0000_0000, 2),
             Err(NewEngineErrorKind::AboveFourGibibytes {
-                bus_address: 0x1_0000_0000
+                direct_memory_access_bus_address: 0x1_0000_0000
             })
         );
         assert_eq!(
             new(BASE + 8, 2),
             Err(NewEngineErrorKind::Alignment {
-                bus_address: BASE + 8
+                direct_memory_access_bus_address: BASE + 8
             })
         );
         assert_eq!(
@@ -942,7 +958,7 @@ mod tests {
         );
         assert_eq!(
             new_kind(m, &id(1 << 27)),
-            Some(NewEngineErrorKind::Addressing64)
+            Some(NewEngineErrorKind::SixtyFourBitAddressing)
         );
     }
 
@@ -975,7 +991,7 @@ mod tests {
         assert_eq!(
             std::format!("{error:?}"),
             std::format!(
-                "NewEngineError {{ kind: Alignment {{ bus_address: {} }}, .. }}",
+                "NewEngineError {{ kind: Alignment {{ direct_memory_access_bus_address: {} }}, .. }}",
                 BASE + 8
             )
         );
@@ -1133,15 +1149,15 @@ mod tests {
         let cases: [(Inject, Expect); 3] = [
             (
                 |s| s.bus_error_at = Some(1),
-                |e| matches!(e, Error::DirectMemoryAccess { command: 18, status: s } if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_FATAL_BUS_ERROR != 0),
+                |e| matches!(e, Error::DirectMemoryAccess { command: 18, internal_direct_memory_access_status: s } if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_FATAL_BUS_ERROR != 0),
             ),
             (
                 |s| s.unowned_at = Some(1),
-                |e| matches!(e, Error::DirectMemoryAccess { command: 18, status: s } if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_DESCRIPTOR_UNAVAILABLE != 0),
+                |e| matches!(e, Error::DirectMemoryAccess { command: 18, internal_direct_memory_access_status: s } if s & registers::INTERNAL_DIRECT_MEMORY_ACCESS_STATUS_DESCRIPTOR_UNAVAILABLE != 0),
             ),
             (
                 |s| s.fail_next_read_crc = true,
-                |e| matches!(e, Error::Data { command: 18, status: r } if r & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0),
+                |e| matches!(e, Error::Data { command: 18, raw_interrupt_status: r } if r & registers::RAW_INTERRUPT_DATA_CRC_ERROR != 0),
             ),
         ];
         for (inject, expected) in cases {

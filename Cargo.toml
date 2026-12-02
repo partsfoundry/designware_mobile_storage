@@ -1,6 +1,6 @@
 [package]
 name = "designware_mobile_storage"
-version = "0.1.0-pre.5"
+version = "0.1.0-pre.6"
 edition = "2024"
 rust-version = "1.88"
 description = "SD and eMMC driver logic for the Synopsys DesignWare Mobile Storage Host Controller (dw-mshc): no_std, proven with Kani"

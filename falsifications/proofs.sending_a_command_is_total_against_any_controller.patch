@@ -17,7 +17,7 @@ diff --git a/src/host_controller.rs b/src/host_controller.rs
 -            return Err(Error::NoResponse {
 +            return Err(Error::BadResponse {
                  command: command.index,
-+                status,
++                raw_interrupt_status: status,
              });
          }
          if status
