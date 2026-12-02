@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.5
 
 - The crate cites hardware facts from OpenBSD, NetBSD and FreeBSD, the Secure Digital (SD)
   specification and the Rockchip `RK3399` Technical Reference Manual instead of Linux, ruled
