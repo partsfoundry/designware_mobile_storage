@@ -12,6 +12,10 @@ sentence beside it.
   `NewEngineErrorKind::Alignment` and `AboveFourGibibytes` is `direct_memory_access_bus_address`,
   the name the trait's method uses. `NewEngineErrorKind::Addressing64` is `SixtyFourBitAddressing`,
   which spells its number out.
+- Breaking: names ruled 2026-12-03. `command::Data::read(block_bytes, blocks)` and
+  `Data::write(block_bytes, blocks)` replace `Data::new(block_bytes, blocks, is_write)`, so a call
+  says its direction instead of passing a bool. `host_controller::Identity::host_control` is
+  `control`, the name of the register it reads.
 
 ## 0.1.0-pre.5
 

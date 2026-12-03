@@ -374,7 +374,7 @@ pub struct Identity {
     /// `CDETECT` as found: bit 0 clear means a card is present.
     pub(crate) card_detect: u32,
     /// `SDMMC_CTRL` in OpenBSD and FreeBSD, the control register, as the firmware left it.
-    pub(crate) host_control: u32,
+    pub(crate) control: u32,
     /// `SDMMC_PWREN` in OpenBSD and FreeBSD, the power enable register, as the firmware left it.
     pub(crate) power_enable: u32,
     /// `SDMMC_CLKDIV` in OpenBSD and FreeBSD, the clock divider register, as the firmware left it.
@@ -424,8 +424,8 @@ impl Identity {
     /// `SDMMC_CTRL` in OpenBSD and FreeBSD, the control register, as the firmware left it.
     #[doc(alias = "CTRL")]
     #[must_use]
-    pub const fn host_control(&self) -> u32 {
-        self.host_control
+    pub const fn control(&self) -> u32 {
+        self.control
     }
 
     /// `SDMMC_PWREN` in OpenBSD and FreeBSD, the power enable register, as the firmware left it.
@@ -611,7 +611,7 @@ impl<R: RegisterWindowAndClock> HostController<R> {
             user_identification: registers.read(registers::USER_IDENTIFICATION_REGISTER),
             queue_threshold: registers.read(registers::QUEUE_THRESHOLD_REGISTER),
             card_detect: registers.read(registers::CARD_DETECT_REGISTER),
-            host_control: registers.read(registers::CONTROL_REGISTER),
+            control: registers.read(registers::CONTROL_REGISTER),
             power_enable: registers.read(registers::POWER_ENABLE_REGISTER),
             clock_divider: registers.read(registers::CLOCK_DIVIDER_REGISTER),
             clock_enable: registers.read(registers::CLOCK_ENABLE_REGISTER),

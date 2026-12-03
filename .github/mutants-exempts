@@ -24,10 +24,10 @@ src/simulator.rs:566 # a value shifted left by 16 has bits 15:0 clear, so `^ 0x0
 
 # Equivalent: `|` and `^` agree on operands that share no bit, and a compile-time assertion next to
 # each group of constants checks that they share none (their sum equals their union).
-src/command.rs:261 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
-src/command.rs:262 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
-src/command.rs:295 # start, wait-previous and update-clock share no bit: the assertion below the constant
-src/command.rs:296 # start, wait-previous and update-clock share no bit: the assertion below the constant
+src/command.rs:278 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
+src/command.rs:279 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
+src/command.rs:312 # start, wait-previous and update-clock share no bit: the assertion below the constant
+src/command.rs:313 # start, wait-previous and update-clock share no bit: the assertion below the constant
 src/host_controller.rs:726 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
 src/host_controller.rs:727 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
 src/host_controller.rs:831 # card clock enable and low power share no bit: the assertion in registers.rs

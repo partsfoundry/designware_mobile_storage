@@ -31,7 +31,7 @@
 //! let (mut host, _identity) = HostController::new(registers, 50_000_000, None).unwrap();
 //! let card = sd::identify(&mut host, BusWidth::Four).unwrap();
 //! let argument = card.block_address_argument(9).unwrap();
-//! let data = Data::new(BLOCK_BYTES as u32, 1, false);
+//! let data = Data::read(BLOCK_BYTES as u32, 1);
 //! let read = Command::with_data(READ_SINGLE_BLOCK, argument, Response::R1, data);
 //! let mut block = [0; BLOCK_BYTES];
 //! host.read_data(&read, &mut block).unwrap();
@@ -171,8 +171,8 @@ impl Response {
 
 /// A data phase: how many blocks of how many bytes, and which way.
 ///
-/// [`Data::new`] makes one. A later release may add a field, so a caller builds one only through
-/// it; the fields stay readable.
+/// [`Data::read`] and [`Data::write`] make one. A later release may add a field, so a caller builds
+/// one only through them; the fields stay readable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Data {
@@ -186,22 +186,39 @@ pub struct Data {
 }
 
 impl Data {
-    /// **A data phase** of `blocks` blocks of `block_bytes` bytes each, written to the card when
-    /// `is_write` is true and read from it otherwise.
+    /// **A data phase read from the card**: `blocks` blocks of `block_bytes` bytes each.
     ///
     /// ```
     /// use designware_mobile_storage::command::{Command, Data, READ_SINGLE_BLOCK, Response};
     ///
     /// // Block 8 of a block-addressed card.
-    /// let read = Command::with_data(READ_SINGLE_BLOCK, 8, Response::R1, Data::new(512, 1, false));
-    /// assert_eq!(read.data.map(|data| data.blocks), Some(1));
+    /// let read = Command::with_data(READ_SINGLE_BLOCK, 8, Response::R1, Data::read(512, 1));
+    /// assert_eq!(read.data.map(|data| data.is_write), Some(false));
     /// ```
     #[must_use]
-    pub const fn new(block_bytes: u32, blocks: u32, is_write: bool) -> Self {
+    pub const fn read(block_bytes: u32, blocks: u32) -> Self {
         Data {
             block_bytes,
             blocks,
-            is_write,
+            is_write: false,
+        }
+    }
+
+    /// **A data phase written to the card**: `blocks` blocks of `block_bytes` bytes each.
+    ///
+    /// ```
+    /// use designware_mobile_storage::command::{Command, Data, Response, WRITE_BLOCK};
+    ///
+    /// // Block 8 of a block-addressed card.
+    /// let write = Command::with_data(WRITE_BLOCK, 8, Response::R1, Data::write(512, 1));
+    /// assert_eq!(write.data.map(|data| data.is_write), Some(true));
+    /// ```
+    #[must_use]
+    pub const fn write(block_bytes: u32, blocks: u32) -> Self {
+        Data {
+            block_bytes,
+            blocks,
+            is_write: true,
         }
     }
 
@@ -359,25 +376,26 @@ mod tests {
     }
 
     #[test]
+    fn a_data_phase_reads_or_writes_as_its_constructor_says() {
+        let fields = |data: Data| (data.block_bytes, data.blocks, data.is_write);
+        assert_eq!(fields(Data::read(512, 8)), (512, 8, false));
+        assert_eq!(fields(Data::write(512, 8)), (512, 8, true));
+        let word = |data| Command::with_data(WRITE_BLOCK, 0, Response::R1, data).register_word();
+        assert_eq!(word(Data::read(512, 1)) & COMMAND_WRITE, 0);
+        assert_ne!(word(Data::write(512, 1)) & COMMAND_WRITE, 0);
+    }
+
+    #[test]
     fn only_a_multi_block_transfer_asks_for_the_automatic_stop() {
-        let one = Data::new(512, 1, false);
-        assert_eq!((one.block_bytes, one.blocks, one.is_write), (512, 1, false));
-        let many = Data { blocks: 8, ..one };
+        let one = Data::read(512, 1);
+        let many = Data::read(512, 8);
         let r1 = Command::with_data(READ_SINGLE_BLOCK, 0, Response::R1, one).register_word();
         let r8 = Command::with_data(READ_MULTIPLE_BLOCK, 0, Response::R1, many).register_word();
         assert_eq!(r1 & COMMAND_SEND_AUTOMATIC_STOP, 0);
         assert_ne!(r8 & COMMAND_SEND_AUTOMATIC_STOP, 0);
         assert_eq!(r8 & COMMAND_WRITE, 0);
-        let w = Command::with_data(
-            WRITE_BLOCK,
-            0,
-            Response::R1,
-            Data {
-                is_write: true,
-                ..one
-            },
-        )
-        .register_word();
+        let w =
+            Command::with_data(WRITE_BLOCK, 0, Response::R1, Data::write(512, 1)).register_word();
         assert_ne!(w & (COMMAND_WRITE | COMMAND_DATA_EXPECTED), 0);
     }
 
