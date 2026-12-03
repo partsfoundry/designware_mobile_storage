@@ -782,6 +782,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
     use std::vec;
     use std::vec::Vec;
 
@@ -801,6 +802,13 @@ mod tests {
         let (mut h, _) = HostController::new(simulator, 50_000_000, Some(32)).unwrap();
         let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
         (h, card, memory)
+    }
+
+    /// Keeps a handle on memory the driver leaked on purpose, so it stays reachable and Miri's leak
+    /// check reports only a leak the test did not expect.
+    fn keep(memory: Memory) {
+        static KEPT: Mutex<Vec<Memory>> = Mutex::new(Vec::new());
+        KEPT.lock().unwrap().push(memory);
     }
 
     fn with_internal_direct_memory_access(
@@ -1412,6 +1420,8 @@ mod tests {
                 other => panic!("{other:?}"),
             }
             assert_eq!(h.registers_mut().commands.iter().any(|c| c.0 == 17), sent);
+            // The reset never cleared, so dropping the controller leaks the region.
+            keep(memory);
         }
     }
 
@@ -1447,6 +1457,9 @@ mod tests {
             }
             end(h);
             assert_eq!(memory.handles(), handles, "clears later: {clears_later}");
+            if handles > 1 {
+                keep(memory);
+            }
         }
     }
 
