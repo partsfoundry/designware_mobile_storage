@@ -6,9 +6,9 @@ use super::*;
 #[test]
 fn an_identity_reads_back_each_register_it_holds() {
     let identity = Identity {
-        version_identification: 0x5342_270a,
+        version_id: 0x5342_270a,
         hardware_configuration: 0x0c4c_4c81,
-        user_identification: 0x0700_0003,
+        user_id: 0x0700_0003,
         queue_threshold: 0x0020_0010,
         card_detect: 0x0000_0002,
         control: 0x0200_0010,
@@ -18,9 +18,9 @@ fn an_identity_reads_back_each_register_it_holds() {
         card_type: 0x0001_0000,
     };
     let read = [
-        identity.version_identification(),
+        identity.version_id(),
         identity.hardware_configuration(),
-        identity.user_identification(),
+        identity.user_id(),
         identity.queue_threshold(),
         identity.card_detect(),
         identity.control(),

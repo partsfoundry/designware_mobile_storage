@@ -820,9 +820,9 @@ mod tests {
             .registers_mut()
             .peek(registers::HARDWARE_CONFIGURATION_REGISTER);
         let id = Identity {
-            version_identification: 0,
+            version_id: 0,
             hardware_configuration,
-            user_identification: 0,
+            user_id: 0,
             queue_threshold: 0,
             card_detect: 0,
             control: 0,
@@ -912,9 +912,9 @@ mod tests {
     #[test]
     fn a_region_the_internal_direct_memory_access_engine_cannot_reach_or_describe_is_refused() {
         let id = |hardware_configuration| Identity {
-            version_identification: 0,
+            version_id: 0,
             hardware_configuration,
-            user_identification: 0,
+            user_id: 0,
             queue_threshold: 0,
             card_detect: 0,
             control: 0,
@@ -982,9 +982,9 @@ mod tests {
     fn a_refused_region_is_handed_back() {
         let region = Memory::new(BASE + 8, 2);
         let id = Identity {
-            version_identification: 0,
+            version_id: 0,
             hardware_configuration: 0x00c4_3cc1,
-            user_identification: 0,
+            user_id: 0,
             queue_threshold: 0,
             card_detect: 0,
             control: 0,

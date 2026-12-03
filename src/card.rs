@@ -27,7 +27,7 @@
 //! let registers = SimulatedHostController::new(CardKind::SdHighCapacity, 8192);
 //! let (mut host, _identity) = HostController::new(registers, 50_000_000, None).unwrap();
 //! let card = sd::identify(&mut host, BusWidth::Four).unwrap();
-//! println!("manufacturer {:#04x}", card.card_identification().manufacturer);
+//! println!("manufacturer {:#04x}", card.card_id().manufacturer);
 //!
 //! // The relative card address goes in the argument's upper half.
 //! let argument = u32::from(card.relative_card_address()) << 16;
@@ -165,7 +165,7 @@ impl CardSpecificData {
 #[doc(alias = "cid")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct CardIdentification {
+pub struct CardId {
     /// Manufacturer identifier, bits 127:120.
     pub manufacturer: u8,
     /// Product name: five ASCII bytes for SD (bits 103:64), six for eMMC (bits 103:56), padded with
@@ -175,17 +175,17 @@ pub struct CardIdentification {
     pub serial: u32,
 }
 
-impl CardIdentification {
+impl CardId {
     /// Decode an SD card's CID.
     #[must_use]
-    pub(crate) const fn from_sd_register(register: &[u32; 4]) -> CardIdentification {
+    pub(crate) const fn from_sd_register(register: &[u32; 4]) -> CardId {
         let mut name = [0u8; 6];
         let mut i = 0;
         while i < 5 {
             name[i] = extract_bits(register, 96 - 8 * i as u32, 8) as u8;
             i += 1;
         }
-        CardIdentification {
+        CardId {
             manufacturer: extract_bits(register, 120, 8) as u8,
             name,
             serial: extract_bits(register, 24, 32),
@@ -194,14 +194,14 @@ impl CardIdentification {
 
     /// Decode an eMMC's CID.
     #[must_use]
-    pub(crate) const fn multimedia_card(register: &[u32; 4]) -> CardIdentification {
+    pub(crate) const fn multimedia_card(register: &[u32; 4]) -> CardId {
         let mut name = [0u8; 6];
         let mut i = 0;
         while i < 6 {
             name[i] = extract_bits(register, 96 - 8 * i as u32, 8) as u8;
             i += 1;
         }
-        CardIdentification {
+        CardId {
             manufacturer: extract_bits(register, 120, 8) as u8,
             name,
             serial: extract_bits(register, 16, 32),
@@ -214,10 +214,10 @@ impl CardIdentification {
 // counter stops moving never ends; evaluated here, that is a build error rather than a test that
 // runs until it is killed. The constant-assertion lint is off on purpose: the compiler checking
 // a constant is the point.
-const IDENTIFICATION_EXAMPLE: [u32; 4] = [0x7801_2345, 0x8012_3456, 0x4c33_3247, 0x0353_4453];
+const CARD_ID_EXAMPLE: [u32; 4] = [0x7801_2345, 0x8012_3456, 0x4c33_3247, 0x0353_4453];
 #[allow(clippy::assertions_on_constants)]
 const _: () = {
-    let sd = CardIdentification::from_sd_register(&IDENTIFICATION_EXAMPLE);
+    let sd = CardId::from_sd_register(&CARD_ID_EXAMPLE);
     assert!(sd.manufacturer == 0x03 && sd.serial == 0x1234_5678);
     assert!(
         sd.name[0] == b'S'
@@ -227,7 +227,7 @@ const _: () = {
             && sd.name[4] == b'G'
             && sd.name[5] == 0
     );
-    let multimedia_card = CardIdentification::multimedia_card(&IDENTIFICATION_EXAMPLE);
+    let multimedia_card = CardId::multimedia_card(&CARD_ID_EXAMPLE);
     assert!(multimedia_card.manufacturer == 0x03 && multimedia_card.serial == 0x3456_7801);
     assert!(
         multimedia_card.name[0] == b'S'
@@ -329,10 +329,10 @@ mod tests {
             put(&mut r, 96 - 8 * i as u32, 8, u32::from(*b));
         }
         put(&mut r, 24, 32, 0xdead_beef);
-        let card_identification = CardIdentification::from_sd_register(&r);
-        assert_eq!(card_identification.manufacturer, 3);
-        assert_eq!(&card_identification.name[..5], b"SN32G");
-        assert_eq!(card_identification.serial, 0xdead_beef);
+        let card_id = CardId::from_sd_register(&r);
+        assert_eq!(card_id.manufacturer, 3);
+        assert_eq!(&card_id.name[..5], b"SN32G");
+        assert_eq!(card_id.serial, 0xdead_beef);
     }
 
     #[test]
@@ -424,16 +424,12 @@ mod tests {
             put(&mut r, 96 - 8 * i as u32, 8, u32::from(*b));
         }
         put(&mut r, 120, 8, 0x15);
-        assert_eq!(CardIdentification::from_sd_register(&r).name, *b"TESTM\0");
+        assert_eq!(CardId::from_sd_register(&r).name, *b"TESTM\0");
         let mut multimedia_card = r;
         put(&mut multimedia_card, 16, 32, 0x1357_9bdf);
-        let card_identification = CardIdentification::multimedia_card(&multimedia_card);
+        let card_id = CardId::multimedia_card(&multimedia_card);
         assert_eq!(
-            (
-                card_identification.manufacturer,
-                card_identification.name,
-                card_identification.serial
-            ),
+            (card_id.manufacturer, card_id.name, card_id.serial),
             (0x15, *b"TESTMC", 0x1357_9bdf)
         );
     }

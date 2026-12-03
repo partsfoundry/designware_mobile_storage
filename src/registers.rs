@@ -434,12 +434,12 @@ pub(crate) const CARD_DETECT_REGISTER: u32 = 0x050;
 /// word.
 #[doc(alias = "user identifier register")]
 #[doc(alias = "USRID")]
-pub(crate) const USER_IDENTIFICATION_REGISTER: u32 = 0x068;
+pub(crate) const USER_ID_REGISTER: u32 = 0x068;
 /// **Version ID Register** (OpenBSD's `SDMMC_VERID`): `0x5342_xxxx`, where `xxxx` is the release,
 /// `0x270a` for 2.70a.
 #[doc(alias = "version identifier register")]
 #[doc(alias = "VERID")]
-pub(crate) const VERSION_IDENTIFICATION_REGISTER: u32 = 0x06c;
+pub(crate) const VERSION_ID_REGISTER: u32 = 0x06c;
 /// **Hardware Configuration Register** (OpenBSD's `SDMMC_HCON`): FIFO width, address width, how
 /// many slots.
 #[doc(alias = "hardware configuration register")]
@@ -577,8 +577,8 @@ pub(crate) const RELEASE_2_40A_VALUE: u32 = 0x240a;
 /// assuming it is what lets a board transcript say which applied.
 #[doc(alias = "fifo")]
 #[must_use]
-pub(crate) const fn queue_offset(version_identification: u32) -> u32 {
-    if version_identification & 0xffff < RELEASE_2_40A_VALUE {
+pub(crate) const fn queue_offset(version_id: u32) -> u32 {
+    if version_id & 0xffff < RELEASE_2_40A_VALUE {
         0x100
     } else {
         0x200

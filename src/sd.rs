@@ -38,7 +38,7 @@
 //! ```
 
 use crate::card::{
-    self, CardIdentification, CardSpecificData, INTERFACE_CONDITION_ARGUMENT,
+    self, CardId, CardSpecificData, INTERFACE_CONDITION_ARGUMENT,
     MULTIMEDIA_CARD_OPERATION_CONDITIONS_ARGUMENT, OPERATION_CONDITIONS_BUSY_DONE,
     OPERATION_CONDITIONS_HIGH_CAPACITY, R1_ERROR_MASK, SD_OPERATION_CONDITIONS_ARGUMENT,
 };
@@ -258,11 +258,11 @@ pub struct Card {
     /// The operation conditions register (OCR) it reported at power-up.
     pub(crate) operation_conditions: u32,
     /// The raw card identification register (CID).
-    pub(crate) card_identification_raw: [u32; 4],
+    pub(crate) card_id_raw: [u32; 4],
     /// The raw card-specific data register (CSD).
     pub(crate) card_specific_data_raw: [u32; 4],
     /// The CID, decoded.
-    pub(crate) card_identification: CardIdentification,
+    pub(crate) card_id: CardId,
     /// Capacity in 512-byte blocks.
     pub(crate) blocks: u64,
     /// Addressed in blocks (true) or bytes (false).
@@ -296,8 +296,8 @@ impl Card {
 
     /// The raw card identification register (CID).
     #[must_use]
-    pub const fn card_identification_raw(&self) -> [u32; 4] {
-        self.card_identification_raw
+    pub const fn card_id_raw(&self) -> [u32; 4] {
+        self.card_id_raw
     }
 
     /// The raw card-specific data register (CSD).
@@ -309,8 +309,8 @@ impl Card {
     /// The CID, decoded.
     #[doc(alias = "cid")]
     #[must_use]
-    pub const fn card_identification(&self) -> CardIdentification {
-        self.card_identification
+    pub const fn card_id(&self) -> CardId {
+        self.card_id
     }
 
     /// Capacity in 512-byte blocks.
@@ -403,19 +403,19 @@ pub fn identify<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
 ) -> Result<Card, InitializationError> {
     let is_version_2_or_later = go_idle_and_check_interface(host)?;
     let (kind, operation_conditions) = power_up(host, is_version_2_or_later)?;
-    let (card_identification_raw, relative_card_address, card_specific_data_raw) =
+    let (card_id_raw, relative_card_address, card_specific_data_raw) =
         address_and_select(host, kind)?;
 
     let mut card = Card {
         kind,
         relative_card_address,
         operation_conditions,
-        card_identification_raw,
+        card_id_raw,
         card_specific_data_raw,
-        card_identification: if kind == CardKind::MultimediaCard {
-            CardIdentification::multimedia_card(&card_identification_raw)
+        card_id: if kind == CardKind::MultimediaCard {
+            CardId::multimedia_card(&card_id_raw)
         } else {
-            CardIdentification::from_sd_register(&card_identification_raw)
+            CardId::from_sd_register(&card_id_raw)
         },
         blocks: 0,
         block_addressed: match kind {
@@ -513,14 +513,10 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
     host: &mut HostController<R, D>,
     kind: CardKind,
 ) -> Result<([u32; 4], u16, [u32; 4]), InitializationError> {
-    let card_identification_raw = host
-        .send_command(&Command::new(
-            command::ALL_SEND_CARD_IDENTIFICATION,
-            0,
-            Response::R2,
-        ))
+    let card_id_raw = host
+        .send_command(&Command::new(command::ALL_SEND_CARD_ID, 0, Response::R2))
         .map_err(|e| InitializationError::Identify {
-            command: command::ALL_SEND_CARD_IDENTIFICATION,
+            command: command::ALL_SEND_CARD_ID,
             source: e,
         })?;
 
@@ -580,11 +576,7 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
         command: command::SELECT_CARD,
         source: e,
     })?;
-    Ok((
-        card_identification_raw,
-        relative_card_address,
-        card_specific_data_raw,
-    ))
+    Ok((card_id_raw, relative_card_address, card_specific_data_raw))
 }
 
 /// Steps 5 and 6 for an eMMC: the transfer clock, then `EXT_CSD` for the true sector count.
@@ -639,12 +631,16 @@ pub(crate) fn configure_sd<R: RegisterWindowAndClock, D: DirectMemoryAccessRegio
     if maximum_bus_width >= BusWidth::Four {
         application_command(host, card)?;
         let r1 = host
-            .send_command(&Command::new(command::SET_BUS_WIDTH, 2, Response::R1))
+            .send_command(&Command::new(
+                command::APPLICATION_SET_BUS_WIDTH,
+                2,
+                Response::R1,
+            ))
             .map_err(|e| InitializationError::Configure {
-                command: command::SET_BUS_WIDTH,
+                command: command::APPLICATION_SET_BUS_WIDTH,
                 source: e,
             })?;
-        r1_ok(command::SET_BUS_WIDTH, r1[0])?;
+        r1_ok(command::APPLICATION_SET_BUS_WIDTH, r1[0])?;
         host.set_bus_width(4);
         card.bus_width = BusWidth::Four;
     }
@@ -697,7 +693,7 @@ fn sd_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
             .map_err(InitializationError::NoCard)?;
         let operation_conditions = host
             .send_command(&Command::new(
-                command::SD_SEND_OPERATION_CONDITIONS,
+                command::SD_APPLICATION_OPERATION_CONDITIONS,
                 argument,
                 Response::R3,
             ))
@@ -1058,9 +1054,9 @@ mod tests {
             kind: CardKind::SdHighCapacity,
             relative_card_address: 1,
             operation_conditions: 0,
-            card_identification_raw: [0; 4],
+            card_id_raw: [0; 4],
             card_specific_data_raw: [0; 4],
-            card_identification: CardIdentification::from_sd_register(&[0; 4]),
+            card_id: CardId::from_sd_register(&[0; 4]),
             blocks,
             block_addressed,
             bus_width: BusWidth::Four,
@@ -1075,9 +1071,9 @@ mod tests {
             kind: CardKind::MultimediaCard,
             relative_card_address: 0x1234,
             operation_conditions: 0xc0ff_8080,
-            card_identification_raw: [1, 2, 3, 4],
+            card_id_raw: [1, 2, 3, 4],
             card_specific_data_raw: [5, 6, 7, 8],
-            card_identification: CardIdentification::from_sd_register(&[0, 0, 0, 0x1b00_0000]),
+            card_id: CardId::from_sd_register(&[0, 0, 0, 0x1b00_0000]),
             blocks: 0x0123_4567_89ab,
             block_addressed: true,
             bus_width: BusWidth::Four,
@@ -1086,9 +1082,9 @@ mod tests {
         assert_eq!(card.kind(), CardKind::MultimediaCard);
         assert_eq!(card.relative_card_address(), 0x1234);
         assert_eq!(card.operation_conditions(), 0xc0ff_8080);
-        assert_eq!(card.card_identification_raw(), [1, 2, 3, 4]);
+        assert_eq!(card.card_id_raw(), [1, 2, 3, 4]);
         assert_eq!(card.card_specific_data_raw(), [5, 6, 7, 8]);
-        assert_eq!(card.card_identification().manufacturer, 0x1b);
+        assert_eq!(card.card_id().manufacturer, 0x1b);
         assert_eq!(card.blocks(), 0x0123_4567_89ab);
         assert!(card.is_block_addressed());
         assert!(
