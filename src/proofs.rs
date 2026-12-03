@@ -1048,10 +1048,9 @@ impl ModeledCard {
             SD_APPLICATION_OPERATION_CONDITIONS, SELECT_CARD, SEND_INTERFACE_CONDITION,
             SEND_OPERATION_CONDITIONS, SEND_RELATIVE_ADDRESS, SET_BLOCK_LENGTH,
         };
-        use crate::registers::{COMMAND_DATA_EXPECTED, COMMAND_WRITE};
+        use crate::registers::{COMMAND_DATA_EXPECTED as DATA, COMMAND_WRITE as WRITE};
         let index = (word & 0x3f) as u8;
-        let has_data = word & COMMAND_DATA_EXPECTED != 0;
-        let is_write = word & COMMAND_WRITE != 0;
+        let (has_data, is_write) = (word & DATA != 0, word & WRITE != 0);
         if self.first_command.is_none() {
             self.first_command = Some(FirstCommand {
                 index,
