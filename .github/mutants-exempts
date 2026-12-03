@@ -28,23 +28,23 @@ src/command.rs:278 # start, hold and the index share no bit: the assertion after
 src/command.rs:279 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
 src/command.rs:312 # start, wait-previous and update-clock share no bit: the assertion below the constant
 src/command.rs:313 # start, wait-previous and update-clock share no bit: the assertion below the constant
-src/host_controller.rs:726 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
-src/host_controller.rs:727 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
-src/host_controller.rs:831 # card clock enable and low power share no bit: the assertion in registers.rs
-src/host_controller.rs:938 # the response CRC and response error bits share no bit: the assertion in registers.rs
-src/host_controller.rs:1122 # the data error and data timeout masks share no bit: the assertion in registers.rs
-src/host_controller.rs:1151 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
-src/host_controller.rs:1160 # the data error and data timeout masks share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:524 # owned and chained share no bit: the assertion after the descriptor bits
-src/internal_direct_memory_access.rs:631 # `^` binds tighter than `|`, and IDMAC select and DMA enable share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:636 # IDMAC enable and fixed burst share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:656 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:727 # the four stop bits share no bit: the assertion after the descriptor assertion
-src/internal_direct_memory_access.rs:728 # the four stop bits share no bit: the assertion after the descriptor assertion
-src/internal_direct_memory_access.rs:733 # `control` has both resets masked out just above, and they share no bit, so `^` sets them as `|` does
-src/internal_direct_memory_access.rs:734 # `^` binds tighter than `|`, and the two resets share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:738 # the two resets share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:755 # the two resets share no bit: the assertion in registers.rs
+src/host_controller.rs:741 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
+src/host_controller.rs:742 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
+src/host_controller.rs:846 # card clock enable and low power share no bit: the assertion in registers.rs
+src/host_controller.rs:953 # the response CRC and response error bits share no bit: the assertion in registers.rs
+src/host_controller.rs:1137 # the data error and data timeout masks share no bit: the assertion in registers.rs
+src/host_controller.rs:1166 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
+src/host_controller.rs:1175 # the data error and data timeout masks share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs:540 # owned and chained share no bit: the assertion after the descriptor bits
+src/internal_direct_memory_access.rs:647 # `^` binds tighter than `|`, and IDMAC select and DMA enable share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs:652 # IDMAC enable and fixed burst share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs:672 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs:743 # the four stop bits share no bit: the assertion after the descriptor assertion
+src/internal_direct_memory_access.rs:744 # the four stop bits share no bit: the assertion after the descriptor assertion
+src/internal_direct_memory_access.rs:749 # `control` has both resets masked out just above, and they share no bit, so `^` sets them as `|` does
+src/internal_direct_memory_access.rs:750 # `^` binds tighter than `|`, and the two resets share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs:754 # the two resets share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs:771 # the two resets share no bit: the assertion in registers.rs
 src/registers.rs:41 # the controller, queue and DMA resets share no bit: the assertion below the mask
 src/registers.rs:318 # the five data errors share no bit: the assertion below the mask
 src/registers.rs:319 # the five data errors share no bit: the assertion below the mask
@@ -66,13 +66,13 @@ src/simulator.rs:957 # FBE and AIS share no bit: the assertions after SIMULATED_
 # Identity: the stop masks four bits out of `control` and then sets the two resets, so a mask that
 # keeps a reset in `control` leaves a bit that the next line sets anyway. `^` and `&` bind tighter
 # than `|`, so each mutant changes only the last term.
-src/internal_direct_memory_access.rs:729 # `RESET ^ QUEUE_RESET` is their union and `RESET & QUEUE_RESET` is 0, and a reset kept in `control` is set again on the next line
+src/internal_direct_memory_access.rs:745 # `RESET ^ QUEUE_RESET` is their union and `RESET & QUEUE_RESET` is 0, and a reset kept in `control` is set again on the next line
 
 # Equivalent: the two comparisons differ only where both branches give the same value.
 src/card.rs:83 # a width of exactly 32 is clamped to 32 either way
 src/card.rs:90 # at `shift + width == 32` the next word's bits land at bit `width` and up, which the mask clears
-src/host_controller.rs:532 # a queue count equal to the depth is clamped to the depth either way
-src/host_controller.rs:539 # at `bytes == remaining` both branches return the same number
+src/host_controller.rs:547 # a queue count equal to the depth is clamped to the depth either way
+src/host_controller.rs:554 # at `bytes == remaining` both branches return the same number
 
 # Unreachable: `NoDirectMemoryAccess` is uninhabited, so no value exists to call these on.
 src/internal_direct_memory_access.rs:122 # a method of an uninhabited type is never called
