@@ -1421,6 +1421,8 @@ mod tests {
             }
             assert_eq!(h.registers_mut().commands.iter().any(|c| c.0 == 17), sent);
             // The reset never cleared, so dropping the controller leaks the region.
+            drop(h);
+            assert_eq!(memory.handles(), 2);
             keep(memory);
         }
     }
