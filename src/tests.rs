@@ -911,11 +911,7 @@ fn a_call_that_does_not_match_the_commands_data_phase_is_refused_unsent() {
         command::READ_SINGLE_BLOCK,
         0,
         Response::R1,
-        Data {
-            block_bytes: BLOCK_BYTES as u32,
-            blocks: 1,
-            is_write: false,
-        },
+        Data::read(BLOCK_BYTES as u32, 1),
     );
     let without_data = Command::new(command::SEND_STATUS, 0, Response::R1);
     let mut buffer = [0u8; BLOCK_BYTES];

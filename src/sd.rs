@@ -604,11 +604,7 @@ pub(crate) fn configure_multimedia_card<R: RegisterWindowAndClock, D: DirectMemo
         command::SEND_INTERFACE_CONDITION,
         0,
         Response::R1,
-        Data {
-            block_bytes: BLOCK_BYTES as u32,
-            blocks: 1,
-            is_write: false,
-        },
+        Data::read(BLOCK_BYTES as u32, 1),
     );
     let r1 = host
         .read_data(&command, &mut extended_card_specific_data)

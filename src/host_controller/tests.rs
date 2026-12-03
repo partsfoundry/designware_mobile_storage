@@ -11,7 +11,7 @@ fn an_identity_reads_back_each_register_it_holds() {
         user_identification: 0x0700_0003,
         queue_threshold: 0x0020_0010,
         card_detect: 0x0000_0002,
-        host_control: 0x0200_0010,
+        control: 0x0200_0010,
         power_enable: 0x0000_0003,
         clock_divider: 0x0000_003f,
         clock_enable: 0x0001_0001,
@@ -23,7 +23,7 @@ fn an_identity_reads_back_each_register_it_holds() {
         identity.user_identification(),
         identity.queue_threshold(),
         identity.card_detect(),
-        identity.host_control(),
+        identity.control(),
         identity.power_enable(),
         identity.clock_divider(),
         identity.clock_enable(),
@@ -150,7 +150,7 @@ fn the_identity_names_each_register_the_firmware_left() {
         simulator.write(offset, value);
     }
     let (_, id) = HostController::new(simulator, 50_000_000, Some(32)).unwrap();
-    assert_eq!(id.host_control, 0x0200_0010);
+    assert_eq!(id.control, 0x0200_0010);
     assert_eq!(id.power_enable, 0x1);
     assert_eq!(id.clock_divider, 0x3f);
     assert_eq!(id.clock_enable, 0x1_0001);
@@ -396,13 +396,8 @@ fn a_queue_reset_bit_already_set_is_written_set() {
 #[test]
 fn a_buffer_or_direction_that_does_not_match_the_command_is_refused_unsent() {
     let mut h = take(SimulatedHostController::new(CardKind::Empty, 1, 32));
-    let one = |write| Data {
-        block_bytes: 512,
-        blocks: 1,
-        is_write: write,
-    };
-    let read = Command::with_data(17, 0, Response::R1, one(false));
-    let write = Command::with_data(WRITE_BLOCK, 0, Response::R1, one(true));
+    let read = Command::with_data(17, 0, Response::R1, Data::read(512, 1));
+    let write = Command::with_data(WRITE_BLOCK, 0, Response::R1, Data::write(512, 1));
     let mut buffer = [0u8; 1024];
     assert_eq!(
         h.read_data(&write, &mut buffer[..512]),
@@ -430,11 +425,7 @@ fn a_buffer_or_direction_that_does_not_match_the_command_is_refused_unsent() {
             buffer_bytes: 1024
         })
     );
-    let six = Data {
-        block_bytes: 6,
-        blocks: 1,
-        is_write: false,
-    };
+    let six = Data::read(6, 1);
     let partial = Command::with_data(17, 0, Response::R1, six);
     assert_eq!(
         h.read_data(&partial, &mut buffer[..6]),
