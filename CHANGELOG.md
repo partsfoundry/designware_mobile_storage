@@ -8,8 +8,8 @@ sentence beside it.
 - Breaking: names ruled 2026-12-03. The word is `id` everywhere in a name, also inside an expanded
   acronym: `card::CardIdentification` is `card::CardId`, its accessor `card_identification` is
   `card_id`, and the fields `card_identification_raw`, `version_identification` and
-  `user_identification` are `card_id_raw`, `version_id` and `user_id`. `command::ALL_SEND_CARD_IDENTIFICATION`
-  is `ALL_SEND_CARD_ID`. `command::SET_BUS_WIDTH` is `APPLICATION_SET_BUS_WIDTH` and
+  `user_identification` are `card_id_raw`, `version_id` and `user_id`.
+  `command::ALL_SEND_CARD_IDENTIFICATION` is `ALL_SEND_CARD_ID`. `command::SET_BUS_WIDTH` is `APPLICATION_SET_BUS_WIDTH` and
   `command::SD_SEND_OPERATION_CONDITIONS` is `SD_APPLICATION_OPERATION_CONDITIONS`, so each says that
   it is an application command; the specification spellings stay as doc aliases. The fuzz target
   `card_identification_and_read` is `card_id_and_read`.
