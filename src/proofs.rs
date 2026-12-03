@@ -1,4 +1,7 @@
-use crate::card::{CardSpecificData, extended_card_specific_data_sectors, extract_bits};
+use crate::card::{
+    CardSpecificData, OPERATION_CONDITIONS_BUSY_DONE, extended_card_specific_data_sectors,
+    extract_bits,
+};
 use crate::command::{Command, Data, Response};
 use crate::host_controller::{
     DATA_DEADLINE_MICROSECONDS, Error, HostController, RegisterWindowAndClock, card_clock_hertz,
@@ -8,6 +11,7 @@ use crate::internal_direct_memory_access::{
     DESCRIPTOR_BYTES, DirectMemoryAccessRegion, InternalDirectMemoryAccess, MAXIMUM_DESCRIPTORS,
     PAGE_BYTES, descriptor, descriptors_for,
 };
+use crate::registers::{COMMAND_DATA_EXPECTED, COMMAND_WRITE};
 use crate::sd::can_address_blocks;
 
 /// Falsification: replayable `falsifications/proofs.a_queue_step_never_overruns_the_queue_or_the_buffer.patch`
@@ -1042,15 +1046,14 @@ impl ModeledCard {
 
     /// The card meets a command the driver wrote to `COMMAND_REGISTER`.
     fn meet(&mut self, word: u32) {
-        use crate::card::OPERATION_CONDITIONS_BUSY_DONE;
         use crate::command::{
             ALL_SEND_CARD_ID, APPLICATION_COMMAND, APPLICATION_SET_BUS_WIDTH, GO_IDLE_STATE,
             SD_APPLICATION_OPERATION_CONDITIONS, SELECT_CARD, SEND_INTERFACE_CONDITION,
             SEND_OPERATION_CONDITIONS, SEND_RELATIVE_ADDRESS, SET_BLOCK_LENGTH,
         };
-        use crate::registers::{COMMAND_DATA_EXPECTED as DATA, COMMAND_WRITE as WRITE};
         let index = (word & 0x3f) as u8;
-        let (has_data, is_write) = (word & DATA != 0, word & WRITE != 0);
+        let has_data = word & COMMAND_DATA_EXPECTED != 0;
+        let is_write = word & COMMAND_WRITE != 0;
         if self.first_command.is_none() {
             self.first_command = Some(FirstCommand {
                 index,
