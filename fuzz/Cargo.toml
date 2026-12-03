@@ -17,8 +17,8 @@ libfuzzer-sys = "0.4"
 path = ".."
 
 [[bin]]
-name = "card_identification_and_read"
-path = "fuzz_targets/card_identification_and_read.rs"
+name = "card_id_and_read"
+path = "fuzz_targets/card_id_and_read.rs"
 test = false
 doc = false
 bench = false

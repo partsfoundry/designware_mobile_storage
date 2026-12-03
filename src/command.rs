@@ -54,7 +54,7 @@ pub const SEND_OPERATION_CONDITIONS: u8 = 1;
 /// identity, 128 bits, as R2.
 #[doc(alias = "send card identification")]
 #[doc(alias = "ALL_SEND_CID")]
-pub const ALL_SEND_CARD_IDENTIFICATION: u8 = 2;
+pub const ALL_SEND_CARD_ID: u8 = 2;
 /// **`CMD3`, send relative address** (the SD specification's `SEND_RELATIVE_ADDR`; `JESD84-B51` calls
 /// it `SET_RELATIVE_ADDR`): on SD the card picks its address and answers R6; on eMMC the host sets
 /// it and the card answers R1.
@@ -113,12 +113,13 @@ pub const APPLICATION_COMMAND: u8 = 55;
 /// **`ACMD6`, set bus width** (the SD specification's `SET_BUS_WIDTH`): the data bus width, 1 or 4
 /// bits. The response is R1.
 #[doc(alias = "bus width")]
-pub const SET_BUS_WIDTH: u8 = 6;
+#[doc(alias = "SET_BUS_WIDTH")]
+pub const APPLICATION_SET_BUS_WIDTH: u8 = 6;
 /// **`ACMD41`, SD send operation conditions** (`SD_SEND_OP_COND`, the SD specification): negotiate
 /// the voltage and capacity support and wait for power-up. The response is R3.
 #[doc(alias = "SD operation conditions")]
 #[doc(alias = "SD_SEND_OP_COND")]
-pub const SD_SEND_OPERATION_CONDITIONS: u8 = 41;
+pub const SD_APPLICATION_OPERATION_CONDITIONS: u8 = 41;
 
 /// What comes back from the card, and so how the controller must be told to listen.
 ///
@@ -345,7 +346,7 @@ mod tests {
 
     #[test]
     fn a_long_response_with_a_crc_and_no_data() {
-        let w = Command::new(ALL_SEND_CARD_IDENTIFICATION, 0, Response::R2).register_word();
+        let w = Command::new(ALL_SEND_CARD_ID, 0, Response::R2).register_word();
         assert_eq!(
             w,
             COMMAND_START
@@ -360,8 +361,12 @@ mod tests {
 
     #[test]
     fn the_operation_conditions_are_not_crced_because_they_have_none() {
-        let w =
-            Command::new(SD_SEND_OPERATION_CONDITIONS, 0x4030_0000, Response::R3).register_word();
+        let w = Command::new(
+            SD_APPLICATION_OPERATION_CONDITIONS,
+            0x4030_0000,
+            Response::R3,
+        )
+        .register_word();
         assert_ne!(w & COMMAND_RESPONSE_EXPECT, 0);
         assert_eq!(w & COMMAND_CHECK_RESPONSE_CRC, 0);
     }

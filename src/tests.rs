@@ -16,10 +16,7 @@ fn host(kind: CardKind, blocks: usize) -> HostController<SimulatedHostController
         Some(32),
     )
     .unwrap();
-    assert_eq!(
-        id.version_identification,
-        crate::simulator::SIMULATED_VERSION_IDENTIFICATION
-    );
+    assert_eq!(id.version_id, crate::simulator::SIMULATED_VERSION_ID);
     h
 }
 
@@ -49,7 +46,7 @@ fn a_high_capacity_sd_card_is_identified_selected_and_widened_in_the_specificati
         (card.bus_width, card.clock_hertz),
         (sd::BusWidth::Four, 25_000_000)
     );
-    assert_eq!(&card.card_identification.name[..5], b"TEST1");
+    assert_eq!(&card.card_id.name[..5], b"TEST1");
     let simulator = h.into_registers();
     let order: Vec<u8> = simulator.commands.iter().map(|c| c.0).collect();
     // CMD0, CMD8, then ACMD41 until ready (three busy polls), CID, RCA, CSD, select, ACMD6,
@@ -155,12 +152,9 @@ fn a_transfer_that_is_empty_or_does_not_fit_the_card_is_refused_before_anything_
 #[test]
 fn a_controller_before_2_40a_reads_through_its_queue_at_0x100_and_gets_no_threshold_write() {
     let simulator = SimulatedHostController::new(CardKind::SdHighCapacity, 8192, 32)
-        .with_version_identification(0x5342_230a);
+        .with_version_id(0x5342_230a);
     let (mut h, id) = HostController::new(simulator, 50_000_000, Some(32)).unwrap();
-    assert_eq!(
-        crate::registers::queue_offset(id.version_identification),
-        0x100
-    );
+    assert_eq!(crate::registers::queue_offset(id.version_id), 0x100);
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     let data: Vec<u8> = (0..2 * BLOCK_BYTES).map(|i| (i % 253) as u8).collect();
     sd::write_blocks(&mut h, &card, 7, data.as_chunks().0).unwrap();
@@ -772,8 +766,8 @@ fn an_sd_card_is_addressed_by_the_relative_card_address_it_chose_and_decoded_as_
     let mut h = host(CardKind::SdHighCapacity, 8192);
     let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
     assert_eq!(
-        card.card_identification,
-        card::CardIdentification {
+        card.card_id,
+        card::CardId {
             manufacturer: 0x1b,
             name: *b"TEST1\0",
             serial: 0x1234_5678,

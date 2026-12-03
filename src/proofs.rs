@@ -320,9 +320,9 @@ fn the_direct_memory_access_wait_returns_once_its_deadline_has_passed() {
             && direct_memory_access_bus_address < 1 << 31,
     );
     let identity = crate::host_controller::Identity {
-        version_identification: 0,
+        version_id: 0,
         hardware_configuration: 1 << 7,
-        user_identification: 0,
+        user_id: 0,
         queue_threshold: 0,
         card_detect: 0,
         control: 0,
@@ -729,9 +729,9 @@ fn any_card() -> crate::sd::Card {
         kind: crate::sd::CardKind::SdHighCapacity,
         relative_card_address: kani::any(),
         operation_conditions: 0,
-        card_identification_raw: [0; 4],
+        card_id_raw: [0; 4],
         card_specific_data_raw: [0; 4],
-        card_identification: crate::card::CardIdentification::from_sd_register(&[0; 4]),
+        card_id: crate::card::CardId::from_sd_register(&[0; 4]),
         blocks: kani::any(),
         block_addressed: kani::any(),
         bus_width: crate::sd::BusWidth::Four,
@@ -829,9 +829,9 @@ fn configuring_a_card_is_total_against_any_controller() {
     let mut host = adversarial_direct_memory_access_host();
     let mut card = any_card();
     let card_specific_data: [u32; 4] = kani::any();
-    let card_identification: [u32; 4] = kani::any();
-    let _ = crate::card::CardIdentification::from_sd_register(&card_identification);
-    let _ = crate::card::CardIdentification::multimedia_card(&card_identification);
+    let card_id: [u32; 4] = kani::any();
+    let _ = crate::card::CardId::from_sd_register(&card_id);
+    let _ = crate::card::CardId::multimedia_card(&card_id);
     if kani::any() {
         if crate::sd::configure_sd(&mut host, &mut card, &card_specific_data, any_bus_width())
             .is_ok()
@@ -998,14 +998,14 @@ impl ModeledCard {
     /// Whether the card, as it stands, accepts command `index` with this argument.
     fn accepts(&self, index: u8, has_data: bool, is_write: bool) -> bool {
         use crate::command::{
-            ALL_SEND_CARD_IDENTIFICATION, APPLICATION_COMMAND, GO_IDLE_STATE,
-            SD_SEND_OPERATION_CONDITIONS, SELECT_CARD, SEND_CARD_SPECIFIC_DATA,
+            ALL_SEND_CARD_ID, APPLICATION_COMMAND, APPLICATION_SET_BUS_WIDTH, GO_IDLE_STATE,
+            SD_APPLICATION_OPERATION_CONDITIONS, SELECT_CARD, SEND_CARD_SPECIFIC_DATA,
             SEND_INTERFACE_CONDITION, SEND_OPERATION_CONDITIONS, SEND_RELATIVE_ADDRESS,
-            SET_BLOCK_LENGTH, SET_BUS_WIDTH,
+            SET_BLOCK_LENGTH,
         };
         let addressed = (self.argument >> 16) as u16 == self.relative_card_address;
         let is_application_command =
-            index == SD_SEND_OPERATION_CONDITIONS || index == SET_BUS_WIDTH;
+            index == SD_APPLICATION_OPERATION_CONDITIONS || index == APPLICATION_SET_BUS_WIDTH;
         if index == GO_IDLE_STATE {
             return !has_data;
         }
@@ -1028,13 +1028,13 @@ impl ModeledCard {
                         CardState::Idle | CardState::Standby | CardState::Transfer
                     )
             }
-            SD_SEND_OPERATION_CONDITIONS | SEND_OPERATION_CONDITIONS => {
+            SD_APPLICATION_OPERATION_CONDITIONS | SEND_OPERATION_CONDITIONS => {
                 self.state == CardState::Idle
             }
-            ALL_SEND_CARD_IDENTIFICATION => self.state == CardState::Ready,
+            ALL_SEND_CARD_ID => self.state == CardState::Ready,
             SEND_RELATIVE_ADDRESS => self.state == CardState::Identification,
             SEND_CARD_SPECIFIC_DATA | SELECT_CARD => addressed && self.state == CardState::Standby,
-            SET_BUS_WIDTH => self.state == CardState::Transfer && !self.multimedia_card,
+            APPLICATION_SET_BUS_WIDTH => self.state == CardState::Transfer && !self.multimedia_card,
             SET_BLOCK_LENGTH => self.state == CardState::Transfer,
             _ => false,
         }
@@ -1044,9 +1044,9 @@ impl ModeledCard {
     fn meet(&mut self, word: u32) {
         use crate::card::OPERATION_CONDITIONS_BUSY_DONE;
         use crate::command::{
-            ALL_SEND_CARD_IDENTIFICATION, APPLICATION_COMMAND, GO_IDLE_STATE,
-            SD_SEND_OPERATION_CONDITIONS, SELECT_CARD, SEND_INTERFACE_CONDITION,
-            SEND_OPERATION_CONDITIONS, SEND_RELATIVE_ADDRESS, SET_BLOCK_LENGTH, SET_BUS_WIDTH,
+            ALL_SEND_CARD_ID, APPLICATION_COMMAND, APPLICATION_SET_BUS_WIDTH, GO_IDLE_STATE,
+            SD_APPLICATION_OPERATION_CONDITIONS, SELECT_CARD, SEND_INTERFACE_CONDITION,
+            SEND_OPERATION_CONDITIONS, SEND_RELATIVE_ADDRESS, SET_BLOCK_LENGTH,
         };
         use crate::registers::{COMMAND_DATA_EXPECTED, COMMAND_WRITE};
         let index = (word & 0x3f) as u8;
@@ -1065,7 +1065,8 @@ impl ModeledCard {
         self.commands += 1;
         if index == GO_IDLE_STATE {
             self.power_up_commands_since_go_idle = 0;
-        } else if index == SD_SEND_OPERATION_CONDITIONS || index == SEND_OPERATION_CONDITIONS {
+        } else if index == SD_APPLICATION_OPERATION_CONDITIONS || index == SEND_OPERATION_CONDITIONS
+        {
             self.power_up_commands_since_go_idle += 1;
         }
         if is_write {
@@ -1110,13 +1111,13 @@ impl ModeledCard {
                 self.passed = 0;
             }
             APPLICATION_COMMAND => self.application_command_pending = true,
-            SD_SEND_OPERATION_CONDITIONS | SEND_OPERATION_CONDITIONS if busy_done => {
+            SD_APPLICATION_OPERATION_CONDITIONS | SEND_OPERATION_CONDITIONS if busy_done => {
                 self.state = CardState::Ready;
                 self.multimedia_card = index == SEND_OPERATION_CONDITIONS;
                 self.ready_operation_conditions = self.response[0];
                 self.passed |= PASSED_READY;
             }
-            ALL_SEND_CARD_IDENTIFICATION => {
+            ALL_SEND_CARD_ID => {
                 self.state = CardState::Identification;
                 self.passed |= PASSED_IDENTIFICATION;
             }
@@ -1134,7 +1135,9 @@ impl ModeledCard {
                 self.state = CardState::Transfer;
                 self.passed |= PASSED_TRANSFER;
             }
-            SET_BUS_WIDTH => self.card_bus_width = if self.argument & 3 == 2 { 4 } else { 1 },
+            APPLICATION_SET_BUS_WIDTH => {
+                self.card_bus_width = if self.argument & 3 == 2 { 4 } else { 1 }
+            }
             SET_BLOCK_LENGTH => {
                 self.block_bytes_set = self.argument == crate::sd::BLOCK_BYTES as u32;
             }
@@ -1413,7 +1416,7 @@ impl RegisterWindowAndClock for BusyForeverCard {
         use crate::registers::{COMMAND_REGISTER, COMMAND_START};
         if offset == COMMAND_REGISTER && value & COMMAND_START != 0 {
             self.index = (value & 0x3f) as u8;
-            if self.index == crate::command::SD_SEND_OPERATION_CONDITIONS
+            if self.index == crate::command::SD_APPLICATION_OPERATION_CONDITIONS
                 || self.index == crate::command::SEND_OPERATION_CONDITIONS
             {
                 self.power_up_commands += 1;

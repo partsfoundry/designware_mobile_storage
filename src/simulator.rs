@@ -201,7 +201,7 @@ pub struct SimulatedHostController {
     /// Set when a command was sent while the card clock was off.
     pub clockless_command: bool,
     /// The release `VERID` reports, which decides where the FIFO is.
-    version_identification: u32,
+    version_id: u32,
     /// Set when the driver wrote the FIFO with no write transfer in progress.
     pub stray_queue_write: bool,
     /// Faults to inject: the command index, which of its occurrences (from 0), and what happens.
@@ -296,7 +296,7 @@ pub(crate) const RECORDED_MOST: usize = 1 << 22;
 pub(crate) const READ_MOST: usize = 1 << 23;
 
 /// The `VERID` the simulation reports: release 2.90a, which puts the FIFO at `0x200`.
-pub(crate) const SIMULATED_VERSION_IDENTIFICATION: u32 = 0x5342_290a;
+pub(crate) const SIMULATED_VERSION_ID: u32 = 0x5342_290a;
 /// The `HCON` it reports: a 32-bit FIFO, 32-bit addresses.
 pub(crate) const SIMULATED_HARDWARE_CONFIGURATION: u32 = 1 << 7;
 
@@ -353,7 +353,7 @@ impl SimulatedHostController {
             fail_next_read_crc: false,
             busy_polls: 3,
             clockless_command: false,
-            version_identification: SIMULATED_VERSION_IDENTIFICATION,
+            version_id: SIMULATED_VERSION_ID,
             stray_queue_write: false,
             faults: Vec::new(),
             seen: [0; 64],
@@ -392,8 +392,7 @@ impl SimulatedHostController {
             direct_memory_access_corrupts: false,
             direct_memory_access_write: false,
         };
-        s.registers[(registers::VERSION_IDENTIFICATION_REGISTER / 4) as usize] =
-            SIMULATED_VERSION_IDENTIFICATION;
+        s.registers[(registers::VERSION_ID_REGISTER / 4) as usize] = SIMULATED_VERSION_ID;
         s.registers[(registers::HARDWARE_CONFIGURATION_REGISTER / 4) as usize] =
             SIMULATED_HARDWARE_CONFIGURATION;
         // FIFOTH's reset value carries depth - 1 as the receive watermark.
@@ -405,16 +404,12 @@ impl SimulatedHostController {
         s
     }
 
-    /// The same controller, reporting release `version_identification` instead (an older one puts the FIFO at
+    /// The same controller, reporting release `version_id` instead (an older one puts the FIFO at
     /// `0x100`, where a later one has the card threshold register).
     #[must_use]
-    pub(crate) fn with_version_identification(
-        mut self,
-        version_identification: u32,
-    ) -> SimulatedHostController {
-        self.version_identification = version_identification;
-        self.registers[(registers::VERSION_IDENTIFICATION_REGISTER / 4) as usize] =
-            version_identification;
+    pub(crate) fn with_version_id(mut self, version_id: u32) -> SimulatedHostController {
+        self.version_id = version_id;
+        self.registers[(registers::VERSION_ID_REGISTER / 4) as usize] = version_id;
         self
     }
 
@@ -496,7 +491,7 @@ impl SimulatedHostController {
         r
     }
 
-    fn card_identification(&self) -> [u32; 4] {
+    fn card_id(&self) -> [u32; 4] {
         // Manufacturer 0x1b, product "TEST1", serial 0x1234_5678.
         let mut r = [0x1234_5678u32 << 24, 0x1234_5678 >> 8, 0, 0x1b00_0000];
         for (i, b) in b"TEST1".iter().enumerate() {
@@ -552,7 +547,7 @@ impl SimulatedHostController {
             }
             (2, false, _) if self.state == State::Ready => {
                 self.state = State::Identification;
-                Some(self.card_identification())
+                Some(self.card_id())
             }
             (3, false, CardKind::MultimediaCard) if self.state == State::Identification => {
                 self.relative_card_address = (argument >> 16) as u16;
@@ -960,9 +955,7 @@ impl SimulatedHostController {
     /// A card read threshold enabled above the FIFO's size in bytes: the `RK3399` TRM (section
     /// 1.6.4, item 15) holds a read until that much receive FIFO is free, which never happens.
     fn is_threshold_beyond_queue(&self) -> bool {
-        if registers::queue_offset(self.version_identification)
-            == registers::CARD_THRESHOLD_CONTROL_REGISTER
-        {
+        if registers::queue_offset(self.version_id) == registers::CARD_THRESHOLD_CONTROL_REGISTER {
             return false;
         }
         let t = self.peek(registers::CARD_THRESHOLD_CONTROL_REGISTER);
@@ -997,7 +990,7 @@ impl RegisterWindowAndClock for SimulatedHostController {
             self.reads <= READ_MOST,
             "runaway driver: {READ_MOST} register reads of one simulated controller"
         );
-        let queue_offset = registers::queue_offset(self.version_identification);
+        let queue_offset = registers::queue_offset(self.version_id);
         if offset == queue_offset {
             let w = self.queue.pop_front().unwrap_or(0xdead_dead);
             self.pump();
@@ -1062,7 +1055,7 @@ impl RegisterWindowAndClock for SimulatedHostController {
     }
 
     fn write(&mut self, offset: u32, value: u32) {
-        let queue_offset = registers::queue_offset(self.version_identification);
+        let queue_offset = registers::queue_offset(self.version_id);
         if offset == queue_offset {
             if !self.transfer.as_ref().is_some_and(|t| t.write) {
                 self.stray_queue_write = true;
@@ -1139,7 +1132,7 @@ impl RegisterWindowAndClock for SimulatedHostController {
                     value & !registers::COMMAND_START
                 };
             }
-            registers::VERSION_IDENTIFICATION_REGISTER
+            registers::VERSION_ID_REGISTER
             | registers::HARDWARE_CONFIGURATION_REGISTER
             | registers::STATUS_REGISTER => {}
             _ => *self.register(offset) = value,

@@ -364,11 +364,11 @@ impl<R> core::error::Error for NewControllerError<R> {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Identity {
     /// `VERID`, the version identification.
-    pub(crate) version_identification: u32,
+    pub(crate) version_id: u32,
     /// `HCON`, the hardware configuration.
     pub(crate) hardware_configuration: u32,
     /// `USRID`, the user identification.
-    pub(crate) user_identification: u32,
+    pub(crate) user_id: u32,
     /// `FIFOTH` as found, whose receive watermark is `depth - 1` out of reset.
     pub(crate) queue_threshold: u32,
     /// `CDETECT` as found: bit 0 clear means a card is present.
@@ -389,8 +389,8 @@ impl Identity {
     /// `VERID`, the version identification.
     #[doc(alias = "verid")]
     #[must_use]
-    pub const fn version_identification(&self) -> u32 {
-        self.version_identification
+    pub const fn version_id(&self) -> u32 {
+        self.version_id
     }
 
     /// `HCON`, the hardware configuration.
@@ -403,8 +403,8 @@ impl Identity {
     /// `USRID`, the user identification.
     #[doc(alias = "usrid")]
     #[must_use]
-    pub const fn user_identification(&self) -> u32 {
-        self.user_identification
+    pub const fn user_id(&self) -> u32 {
+        self.user_id
     }
 
     /// `FIFOTH` as found, whose receive watermark is `depth - 1` out of reset.
@@ -606,9 +606,9 @@ impl<R: RegisterWindowAndClock> HostController<R> {
         queue_depth_words: Option<u32>,
     ) -> Result<(Self, Identity), NewControllerError<R>> {
         let id = Identity {
-            version_identification: registers.read(registers::VERSION_IDENTIFICATION_REGISTER),
+            version_id: registers.read(registers::VERSION_ID_REGISTER),
             hardware_configuration: registers.read(registers::HARDWARE_CONFIGURATION_REGISTER),
-            user_identification: registers.read(registers::USER_IDENTIFICATION_REGISTER),
+            user_id: registers.read(registers::USER_ID_REGISTER),
             queue_threshold: registers.read(registers::QUEUE_THRESHOLD_REGISTER),
             card_detect: registers.read(registers::CARD_DETECT_REGISTER),
             control: registers.read(registers::CONTROL_REGISTER),
@@ -630,7 +630,7 @@ impl<R: RegisterWindowAndClock> HostController<R> {
         Ok((
             HostController {
                 registers,
-                queue_offset: registers::queue_offset(id.version_identification),
+                queue_offset: registers::queue_offset(id.version_id),
                 depth,
                 base_hertz,
                 hardware_configuration: id.hardware_configuration,

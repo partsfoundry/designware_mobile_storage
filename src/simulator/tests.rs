@@ -114,7 +114,7 @@ fn start_read(s: &mut SimulatedHostController, bytes: u32, flags: u32) -> u32 {
 
 /// Read `words` words out of the FIFO, as fast as the card fills it.
 fn drain(s: &mut SimulatedHostController, words: usize) -> Vec<u32> {
-    let queue = queue_offset(SIMULATED_VERSION_IDENTIFICATION);
+    let queue = queue_offset(SIMULATED_VERSION_ID);
     let mut out = Vec::new();
     for _ in 0..words {
         let filled = queue_count(s.read(STATUS_REGISTER)) as usize;
@@ -139,7 +139,7 @@ fn write_block(s: &mut SimulatedHostController, block: u32, data: &[u8; 512]) {
     s.write(BLOCK_SIZE_BYTES_REGISTER, 512);
     s.write(BYTE_COUNT_REGISTER, 512);
     command(s, 24, block, COMMAND_DATA_EXPECTED | COMMAND_WRITE);
-    let queue = queue_offset(SIMULATED_VERSION_IDENTIFICATION);
+    let queue = queue_offset(SIMULATED_VERSION_ID);
     for chunk in data.as_chunks::<4>().0.chunks(s.queue_depth_words()) {
         for word in chunk {
             s.write(queue, u32::from_le_bytes(*word));
@@ -166,12 +166,9 @@ fn peek_and_poke_skip_the_side_effects_and_the_depth_is_the_one_built() {
 #[test]
 fn version_and_hardware_configuration_ignore_writes() {
     let mut s = SimulatedHostController::new(CardKind::SdHighCapacity, 8, 32);
-    s.write(VERSION_IDENTIFICATION_REGISTER, 0);
+    s.write(VERSION_ID_REGISTER, 0);
     s.write(HARDWARE_CONFIGURATION_REGISTER, 0);
-    assert_eq!(
-        s.read(VERSION_IDENTIFICATION_REGISTER),
-        SIMULATED_VERSION_IDENTIFICATION
-    );
+    assert_eq!(s.read(VERSION_ID_REGISTER), SIMULATED_VERSION_ID);
     assert_eq!(
         s.read(HARDWARE_CONFIGURATION_REGISTER),
         SIMULATED_HARDWARE_CONFIGURATION
@@ -399,9 +396,8 @@ fn the_receive_queue_holds_only_what_its_depth_and_the_card_allow() {
 /// it, disabled, or on a release whose FIFO sits where `CARDTHRCTL` would be, nothing happens.
 #[test]
 fn a_read_threshold_beyond_the_queue_overruns_and_no_other_does() {
-    let overruns = |threshold: u32, enable: u32, version_identification| {
-        let mut s = simulator(CardKind::SdHighCapacity, 32)
-            .with_version_identification(version_identification);
+    let overruns = |threshold: u32, enable: u32, version_id| {
+        let mut s = simulator(CardKind::SdHighCapacity, 32).with_version_id(version_id);
         selected(&mut s);
         s.poke(CARD_THRESHOLD_CONTROL_REGISTER, threshold << 16 | enable);
         let status = start_read(&mut s, 512, 0);
@@ -413,7 +409,7 @@ fn a_read_threshold_beyond_the_queue_overruns_and_no_other_does() {
         }
     };
     let enabled = CARD_THRESHOLD_CONTROL_READ_THRESHOLD_ENABLE;
-    let current = SIMULATED_VERSION_IDENTIFICATION;
+    let current = SIMULATED_VERSION_ID;
     // 32 words are 128 bytes.
     assert!(overruns(132, enabled, current));
     assert!(!overruns(128, enabled, current));
