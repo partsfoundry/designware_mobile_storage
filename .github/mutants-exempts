@@ -18,9 +18,9 @@ src/registers.rs:564 # `1 >> 0` is `1 << 0`, both 1
 # shifts whose bits can be read off the line.
 src/card.rs:53 # `1 << 20` and `1 << 21` share no bit, so `^` is `|`
 src/card.rs:57 # high capacity is `1 << 30` and the voltage window `1 << 20` and `1 << 21`, so `^` is `|`
-src/simulator.rs:456 # `state << 9` has bits 8:0 clear, so `^ (1 << 8)` is `| (1 << 8)`
-src/simulator.rs:457 # `^` binds tighter than `|`: `(1 << 8) ^ (1 << 5 or 0)` is `(1 << 8) | (1 << 5 or 0)`
-src/simulator.rs:561 # a value shifted left by 16 has bits 15:0 clear, so `^ 0x0500` is `| 0x0500`
+src/simulator.rs:459 # `state << 9` has bits 8:0 clear, so `^ (1 << 8)` is `| (1 << 8)`
+src/simulator.rs:460 # `^` binds tighter than `|`: `(1 << 8) ^ (1 << 5 or 0)` is `(1 << 8) | (1 << 5 or 0)`
+src/simulator.rs:564 # a value shifted left by 16 has bits 15:0 clear, so `^ 0x0500` is `| 0x0500`
 
 # Equivalent: `|` and `^` agree on operands that share no bit, and a compile-time assertion next to
 # each group of constants checks that they share none (their sum equals their union).
@@ -55,13 +55,13 @@ src/registers.rs:392 # the three FIFOTH fields share no bit: the assertion above
 src/registers.rs:418 # the three FIFOTH fields share no bit: the assertion above the function
 src/registers.rs:536 # the three IDMAC errors share no bit: the assertion below the mask
 src/registers.rs:537 # the three IDMAC errors share no bit: the assertion below the mask
-src/simulator.rs:767 # FRUN and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:774 # DCRC and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:781 # DRTO and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:812 # IDMAC select and DMA enable share no bit: the assertion in registers.rs
-src/simulator.rs:874 # DU and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:911 # RI or TI and NIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:952 # FBE and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs:770 # FRUN and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs:777 # DCRC and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs:784 # DRTO and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs:815 # IDMAC select and DMA enable share no bit: the assertion in registers.rs
+src/simulator.rs:877 # DU and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs:914 # RI or TI and NIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs:955 # FBE and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
 
 # Identity: the stop masks four bits out of `control` and then sets the two resets, so a mask that
 # keeps a reset in `control` leaves a bit that the next line sets anyway. `^` and `&` bind tighter
@@ -85,4 +85,4 @@ src/internal_direct_memory_access.rs:140 # a method of an uninhabited type is ne
 
 # Harness only: the read count bounds a runaway driver and holds no answer, so a count that never
 # grows changes no test that passes.
-src/simulator.rs:988 # `reads *= 1` keeps the count at 0, which only removes the bound a passing test never reaches
+src/simulator.rs:991 # `reads *= 1` keeps the count at 0, which only removes the bound a passing test never reaches
