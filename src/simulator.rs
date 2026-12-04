@@ -153,6 +153,9 @@ pub enum Fault {
 enum State {
     Idle,
     Ready,
+    /// The identification state (Identification, SD Physical Layer Simplified Specification, card
+    /// identification mode).
+    #[doc(alias = "identification state")]
     Identification,
     Standby,
     Transfer,

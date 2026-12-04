@@ -858,7 +858,9 @@ enum CardState {
     Idle,
     /// Powered up: `ACMD41` or `CMD1` reported the busy bit done.
     Ready,
-    /// `CMD2` sent the card identification.
+    /// `CMD2` sent the card identification (Identification, SD Physical Layer Simplified
+    /// Specification, card identification mode).
+    #[doc(alias = "identification state")]
     Identification,
     /// `CMD3` gave the card its relative address.
     Standby,
@@ -896,14 +898,13 @@ enum Answer {
 /// The bits of `ModeledCard::passed`: each state bring-up enters after `CMD0`.
 const PASSED_READY: u8 = 1 << 0;
 /// `CMD3` answered after `CMD2`.
-const PASSED_IDENTIFICATION: u8 = 1 << 1;
+const PASSED_ID: u8 = 1 << 1;
 /// `CMD3` answered.
 const PASSED_STANDBY: u8 = 1 << 2;
 /// `CMD7` answered.
 const PASSED_TRANSFER: u8 = 1 << 3;
 /// Every state bring-up passes through.
-const PASSED_EVERY_STATE: u8 =
-    PASSED_READY | PASSED_IDENTIFICATION | PASSED_STANDBY | PASSED_TRANSFER;
+const PASSED_EVERY_STATE: u8 = PASSED_READY | PASSED_ID | PASSED_STANDBY | PASSED_TRANSFER;
 
 /// What the controller looked like when the first card command went out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1121,7 +1122,7 @@ impl ModeledCard {
             }
             ALL_SEND_CARD_ID => {
                 self.state = CardState::Identification;
-                self.passed |= PASSED_IDENTIFICATION;
+                self.passed |= PASSED_ID;
             }
             SEND_RELATIVE_ADDRESS => {
                 self.state = CardState::Standby;
