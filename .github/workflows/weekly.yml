@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: partsfoundry/crate-workflows/.github/workflows/weekly.yml@06a6238ff9a02f8c6b10af6ea1941e7e42334db0
+    uses: partsfoundry/crate-workflows/.github/workflows/weekly.yml@3c0f2cc0051d566f326ee1b87827b72af54484cd
     with:
       # The bare-metal targets ci.yml names, so drift and msrv build them too.
       targets: aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
