@@ -1,1 +1,5 @@
 target/
+
+# cargo-mutants: the run's output, and the previous run's, which it renames on the next run.
+mutants.out
+mutants.out.old
