@@ -7,13 +7,16 @@ on:
   # trigger no release can pass the gate.
   push:
     branches: [main]
+  # For a push event GitHub lost: a dispatch on main runs the same jobs at the same commit, and the
+  # release gate accepts it there and on no other branch.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   # Kani, the falsification replay and, for a crate that depends on loom, its loom models. A crate
   # whose models need a preemption bound passes `loom-max-preemptions: <n>` under `with:`.
   proofs:
-    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@06a6238ff9a02f8c6b10af6ea1941e7e42334db0
+    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@f205f03b5bc2901e65d26142f9e1cdfef54ff87f
     with:
       # Two harnesses at a time in each shard. The heaviest harness peaks near 6 GB, so two fit a
       # hosted runner's 16 GB; a run at four was shut down with its runner. Kani verifies in
