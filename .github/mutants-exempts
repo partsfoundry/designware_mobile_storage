@@ -7,82 +7,57 @@
 # controller in src/simulator.rs ships behind the `simulator` feature, so it is mutated like the rest.
 
 # Identity: `1 << 0` and `1 >> 0` are both 1.
-src/registers.rs:25 # `1 >> 0` is `1 << 0`, both 1
-src/registers.rs:101 # `1 >> 0` is `1 << 0`, both 1
-src/registers.rs:126 # `1 >> 0` is `1 << 0`, both 1
-src/registers.rs:456 # `1 >> 0` is `1 << 0`, both 1
-src/registers.rs:498 # `1 >> 0` is `1 << 0`, both 1
-src/registers.rs:564 # `1 >> 0` is `1 << 0`, both 1
+src/registers.rs: replace << with >> (6 mutants) # `1 >> 0` is `1 << 0`, both 1
 
 # Identity: `|` and `^` agree on operands that share no bit, and the operands here are literal
 # shifts whose bits can be read off the line.
-src/card.rs:53 # `1 << 20` and `1 << 21` share no bit, so `^` is `|`
-src/card.rs:57 # high capacity is `1 << 30` and the voltage window `1 << 20` and `1 << 21`, so `^` is `|`
-src/simulator.rs:459 # `state << 9` has bits 8:0 clear, so `^ (1 << 8)` is `| (1 << 8)`
-src/simulator.rs:460 # `^` binds tighter than `|`: `(1 << 8) ^ (1 << 5 or 0)` is `(1 << 8) | (1 << 5 or 0)`
-src/simulator.rs:564 # a value shifted left by 16 has bits 15:0 clear, so `^ 0x0500` is `| 0x0500`
+src/card.rs: replace | with ^ (2 mutants) # `1 << 20` and `1 << 21` share no bit, so `^` is `|`; high capacity is `1 << 30` and the voltage window `1 << 20` and `1 << 21`, so `^` is `|`
+src/simulator.rs: replace | with ^ in SimulatedHostController::r1 (2 mutants) # `state << 9` has bits 8:0 clear, so `^ (1 << 8)` is `| (1 << 8)`; `^` binds tighter than `|`: `(1 << 8) ^ (1 << 5 or 0)` is `(1 << 8) | (1 << 5 or 0)`
+src/simulator.rs: replace | with ^ in SimulatedHostController::card # a value shifted left by 16 has bits 15:0 clear, so `^ 0x0500` is `| 0x0500`
 
 # Equivalent: `|` and `^` agree on operands that share no bit, and a compile-time assertion next to
 # each group of constants checks that they share none (their sum equals their union).
-src/command.rs:280 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
-src/command.rs:279 # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
-src/command.rs:314 # start, wait-previous and update-clock share no bit: the assertion below the constant
-src/command.rs:313 # start, wait-previous and update-clock share no bit: the assertion below the constant
-src/host_controller.rs:741 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
-src/host_controller.rs:742 # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
-src/host_controller.rs:846 # card clock enable and low power share no bit: the assertion in registers.rs
-src/host_controller.rs:953 # the response CRC and response error bits share no bit: the assertion in registers.rs
-src/host_controller.rs:1137 # the data error and data timeout masks share no bit: the assertion in registers.rs
-src/host_controller.rs:1166 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
-src/host_controller.rs:1175 # the data error and data timeout masks share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:540 # owned and chained share no bit: the assertion after the descriptor bits
-src/internal_direct_memory_access.rs:647 # `^` binds tighter than `|`, and IDMAC select and DMA enable share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:652 # IDMAC enable and fixed burst share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:672 # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:743 # the four stop bits share no bit: the assertion after the descriptor assertion
-src/internal_direct_memory_access.rs:744 # the four stop bits share no bit: the assertion after the descriptor assertion
-src/internal_direct_memory_access.rs:749 # `control` has both resets masked out just above, and they share no bit, so `^` sets them as `|` does
-src/internal_direct_memory_access.rs:750 # `^` binds tighter than `|`, and the two resets share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:754 # the two resets share no bit: the assertion in registers.rs
-src/internal_direct_memory_access.rs:771 # the two resets share no bit: the assertion in registers.rs
-src/registers.rs:41 # the controller, queue and DMA resets share no bit: the assertion below the mask
-src/registers.rs:318 # the five data errors share no bit: the assertion below the mask
-src/registers.rs:319 # the five data errors share no bit: the assertion below the mask
-src/registers.rs:320 # the five data errors share no bit: the assertion below the mask
-src/registers.rs:321 # the five data errors share no bit: the assertion below the mask
-src/registers.rs:338 # host timeout and data read timeout share no bit: the assertion below the mask
-src/registers.rs:392 # the three FIFOTH fields share no bit: the assertion above the function
-src/registers.rs:418 # the three FIFOTH fields share no bit: the assertion above the function
-src/registers.rs:536 # the three IDMAC errors share no bit: the assertion below the mask
-src/registers.rs:537 # the three IDMAC errors share no bit: the assertion below the mask
-src/simulator.rs:770 # FRUN and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:777 # DCRC and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:784 # DRTO and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:815 # IDMAC select and DMA enable share no bit: the assertion in registers.rs
-src/simulator.rs:877 # DU and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:914 # RI or TI and NIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
-src/simulator.rs:955 # FBE and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/command.rs: replace | with ^ in Command::register_word (2 mutants) # start, hold and the index share no bit: the assertion after UPDATE_CLOCK
+src/command.rs: replace | with ^ (2 mutants) # start, wait-previous and update-clock share no bit: the assertion below the constant
+src/host_controller.rs: replace | with ^ in HostController<R, D>::reset (2 mutants) # IDMAC select, DMA enable and interrupt enable share no bit: the assertion in registers.rs
+src/host_controller.rs: replace | with ^ in HostController<R, D>::set_clock # card clock enable and low power share no bit: the assertion in registers.rs
+src/host_controller.rs: replace | with ^ in HostController<R, D>::start_command # the response CRC and response error bits share no bit: the assertion in registers.rs
+src/host_controller.rs: replace | with ^ in HostController<R, D>::wait_queue # the data error and data timeout masks share no bit: the assertion in registers.rs
+src/host_controller.rs: replace | with ^ in HostController<R, D>::finish (2 mutants) # transfer-over and automatic-command-done share no bit: the assertion in registers.rs; the data error and data timeout masks share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs: replace | with ^ in descriptor # owned and chained share no bit: the assertion after the descriptor bits
+src/internal_direct_memory_access.rs: replace | with ^ in HostController<R, D>::internal_direct_memory_access_start (2 mutants) # `^` binds tighter than `|`, and IDMAC select and DMA enable share no bit: the assertion in registers.rs; IDMAC enable and fixed burst share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs: replace | with ^ in HostController<R, D>::internal_direct_memory_access_wait # transfer-over and automatic-command-done share no bit: the assertion in registers.rs
+src/internal_direct_memory_access.rs: replace | with ^ in HostController<R, D>::internal_direct_memory_access_stop (7 mutants) # the four stop bits share no bit: the assertion after the descriptor assertion; `control` has both resets masked out just above, and they share no bit, so `^` sets them as `|` does; `^` binds tighter than `|`, and the two resets share no bit: the assertion in registers.rs; the two resets share no bit: the assertion in registers.rs; `RESET ^ QUEUE_RESET` is their union and `RESET & QUEUE_RESET` is 0, and a reset kept in `control` is set again on the next line
+src/registers.rs: replace | with ^ (9 mutants) # the controller, queue and DMA resets share no bit: the assertion below the mask; the five data errors share no bit: the assertion below the mask; host timeout and data read timeout share no bit: the assertion below the mask; the three IDMAC errors share no bit: the assertion below the mask
+src/registers.rs: replace | with ^ in queue_threshold_for_programmed_io (2 mutants) # the three FIFOTH fields share no bit: the assertion above the function
+src/registers.rs: replace | with ^ in queue_threshold_for_direct_memory_access (2 mutants) # the three FIFOTH fields share no bit: the assertion above the function
+src/simulator.rs: replace | with ^ in SimulatedHostController::pump_card (3 mutants) # FRUN and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION; DCRC and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION; DRTO and DTO share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs: replace | with ^ in SimulatedHostController::is_internal_direct_memory_access_active # IDMAC select and DMA enable share no bit: the assertion in registers.rs
+src/simulator.rs: replace | with ^ in SimulatedHostController::internal_direct_memory_access_step (2 mutants) # DU and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION; RI or TI and NIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
+src/simulator.rs: replace | with ^ in SimulatedHostController::halt # FBE and AIS share no bit: the assertions after SIMULATED_HARDWARE_CONFIGURATION
 
 # Identity: the stop masks four bits out of `control` and then sets the two resets, so a mask that
 # keeps a reset in `control` leaves a bit that the next line sets anyway. `^` and `&` bind tighter
 # than `|`, so each mutant changes only the last term.
-src/internal_direct_memory_access.rs:745 # `RESET ^ QUEUE_RESET` is their union and `RESET & QUEUE_RESET` is 0, and a reset kept in `control` is set again on the next line
+src/internal_direct_memory_access.rs: replace | with & in HostController<R, D>::internal_direct_memory_access_stop # `RESET ^ QUEUE_RESET` is their union and `RESET & QUEUE_RESET` is 0, and a reset kept in `control` is set again on the next line
 
 # Equivalent: the two comparisons differ only where both branches give the same value.
-src/card.rs:83 # a width of exactly 32 is clamped to 32 either way
-src/card.rs:90 # at `shift + width == 32` the next word's bits land at bit `width` and up, which the mask clears
-src/host_controller.rs:547 # a queue count equal to the depth is clamped to the depth either way
-src/host_controller.rs:554 # at `bytes == remaining` both branches return the same number
+src/card.rs: replace > with >= in extract_bits (2 mutants) # a width of exactly 32 is clamped to 32 either way; at `shift + width == 32` the next word's bits land at bit `width` and up, which the mask clears
+src/host_controller.rs: replace > with >= in queue_step # a queue count equal to the depth is clamped to the depth either way
+src/host_controller.rs: replace < with <= in queue_step # at `bytes == remaining` both branches return the same number
 
 # Unreachable: `NoDirectMemoryAccess` is uninhabited, so no value exists to call these on.
-src/internal_direct_memory_access.rs:122 # a method of an uninhabited type is never called
-src/internal_direct_memory_access.rs:125 # a method of an uninhabited type is never called
-src/internal_direct_memory_access.rs:128 # a method of an uninhabited type is never called
-src/internal_direct_memory_access.rs:131 # a method of an uninhabited type is never called
-src/internal_direct_memory_access.rs:134 # a method of an uninhabited type is never called
-src/internal_direct_memory_access.rs:137 # a method of an uninhabited type is never called
-src/internal_direct_memory_access.rs:140 # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::direct_memory_access_bus_address -> u64 with 0 # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::direct_memory_access_bus_address -> u64 with 1 # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::bytes -> u32 with 0 # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::bytes -> u32 with 1 # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::read_u32 -> u32 with 0 # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::read_u32 -> u32 with 1 # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::write_u32 with () # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::read_bytes with () # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::write_bytes with () # a method of an uninhabited type is never called
+src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::barrier with () # a method of an uninhabited type is never called
 
 # Harness only: the read count bounds a runaway driver and holds no answer, so a count that never
 # grows changes no test that passes.
-src/simulator.rs:991 # `reads *= 1` keeps the count at 0, which only removes the bound a passing test never reaches
+src/simulator.rs: replace += with *= in <impl RegisterWindowAndClock for SimulatedHostController>::read # `reads *= 1` keeps the count at 0, which only removes the bound a passing test never reaches
