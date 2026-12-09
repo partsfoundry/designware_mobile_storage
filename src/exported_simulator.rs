@@ -157,8 +157,8 @@ unsafe impl DirectMemoryAccessRegion for SimulatedDirectMemoryAccessRegion {
     fn direct_memory_access_bus_address(&self) -> u64 {
         self.0.direct_memory_access_bus_address()
     }
-    fn bytes(&self) -> u32 {
-        self.0.bytes()
+    fn size_bytes(&self) -> u32 {
+        self.0.size_bytes()
     }
     fn read_u32(&self, offset: u32) -> u32 {
         self.0.read_u32(offset)

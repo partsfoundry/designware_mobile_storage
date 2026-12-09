@@ -77,7 +77,7 @@ use crate::registers;
 ///    bus address plus an offset reaches the byte the methods reach at that offset, for every
 ///    offset in the region, and every call returns the same address. Behind an input-output memory
 ///    management unit (IOMMU) or a bus offset it is the controller's address, not the physical one.
-/// 2. **The memory is valid for the region's length.** It is [`bytes`](Self::bytes) long,
+/// 2. **The memory is valid for the region's length.** It is [`size_bytes`](Self::size_bytes) long,
 ///    contiguous as the controller sees it, and every call returns the same length.
 /// 3. **Nobody else accesses it.** Apart from the controller, the memory is read and written only
 ///    through this trait's methods on this one value: no other mapping, no copy of the value that
@@ -94,7 +94,7 @@ pub unsafe trait DirectMemoryAccessRegion {
     #[doc(alias = "dma_addr_t")]
     fn direct_memory_access_bus_address(&self) -> u64;
     /// The region's length in bytes.
-    fn bytes(&self) -> u32;
+    fn size_bytes(&self) -> u32;
     /// Read the little-endian `u32` at `offset`.
     fn read_u32(&self, offset: u32) -> u32;
     /// Write `value` at `offset`, little-endian.
@@ -121,7 +121,7 @@ unsafe impl DirectMemoryAccessRegion for NoDirectMemoryAccess {
     fn direct_memory_access_bus_address(&self) -> u64 {
         match *self {}
     }
-    fn bytes(&self) -> u32 {
+    fn size_bytes(&self) -> u32 {
         match *self {}
     }
     fn read_u32(&self, _: u32) -> u32 {
@@ -258,8 +258,8 @@ pub enum NewEngineErrorKind {
     /// The region is not a descriptor page and 1 to [`MAXIMUM_DESCRIPTORS`] data pages.
     #[non_exhaustive]
     Size {
-        /// The region's length in bytes.
-        bytes: u32,
+        /// The region's size in bytes.
+        size_bytes: u32,
     },
     /// Part of the region lies above 4 GiB, where a 32-bit descriptor cannot point.
     #[non_exhaustive]
@@ -285,9 +285,9 @@ impl core::fmt::Display for NewEngineErrorKind {
                     "the region at {direct_memory_access_bus_address:#x} does not start on a page"
                 )
             }
-            Self::Size { bytes } => write!(
+            Self::Size { size_bytes } => write!(
                 f,
-                "a region of {bytes} bytes is not a descriptor page and data pages"
+                "a region of {size_bytes} bytes is not a descriptor page and data pages"
             ),
             Self::AboveFourGibibytes {
                 direct_memory_access_bus_address,
@@ -389,22 +389,22 @@ fn admit<D: DirectMemoryAccessRegion>(
             direct_memory_access_bus_address: base,
         });
     }
-    let bytes = region.bytes();
-    let pages = bytes / PAGE_BYTES;
-    if !bytes.is_multiple_of(PAGE_BYTES) || pages < 2 || pages - 1 > MAXIMUM_DESCRIPTORS {
-        return Err(NewEngineErrorKind::Size { bytes });
+    let size_bytes = region.size_bytes();
+    let pages = size_bytes / PAGE_BYTES;
+    if !size_bytes.is_multiple_of(PAGE_BYTES) || pages < 2 || pages - 1 > MAXIMUM_DESCRIPTORS {
+        return Err(NewEngineErrorKind::Size { size_bytes });
     }
     let Ok(bus_address) = u32::try_from(base) else {
         return Err(NewEngineErrorKind::AboveFourGibibytes {
             direct_memory_access_bus_address: base,
         });
     };
-    if bus_address.checked_add(bytes - 1).is_none() {
+    if bus_address.checked_add(size_bytes - 1).is_none() {
         return Err(NewEngineErrorKind::AboveFourGibibytes {
             direct_memory_access_bus_address: base,
         });
     }
-    Ok((bus_address, bytes))
+    Ok((bus_address, size_bytes))
 }
 
 impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
@@ -418,7 +418,7 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
         region: D,
         id: &Identity,
     ) -> Result<InternalDirectMemoryAccess<D>, NewEngineError<D>> {
-        let (region_direct_memory_access_bus_address, bytes) = match admit(&region, id) {
+        let (region_direct_memory_access_bus_address, size_bytes) = match admit(&region, id) {
             Ok(admitted) => admitted,
             Err(kind) => return Err(NewEngineError { kind, region }),
         };
@@ -427,7 +427,7 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
                 region,
                 direct_memory_access_bus_address: region_direct_memory_access_bus_address,
             }),
-            capacity: bytes - PAGE_BYTES,
+            capacity: size_bytes - PAGE_BYTES,
             controller_may_reach_region: false,
         })
     }
@@ -476,15 +476,15 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
         self.controller_may_reach_region = false;
     }
 
-    /// Write the chain for `bytes`, every descriptor the IDMAC's, and nothing past its last.
-    fn write_chain(&mut self, bytes: u32) {
-        let count = descriptors_for(bytes);
+    /// Write the chain for `length_bytes`, every descriptor the IDMAC's, and nothing past its last.
+    fn write_chain(&mut self, length_bytes: u32) {
+        let count = descriptors_for(length_bytes);
         for i in 0..count {
             let d = descriptor(
                 self.region_direct_memory_access_bus_address(),
                 i,
                 count,
-                bytes,
+                length_bytes,
             );
             for (w, word) in d.iter().enumerate() {
                 self.region_mut()
@@ -515,17 +515,17 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
     }
 }
 
-/// How many descriptors a transfer of `bytes` takes: one a page, and at least one.
+/// How many descriptors a transfer of `length_bytes` takes: one a page, and at least one.
 #[must_use]
-pub(crate) const fn descriptors_for(bytes: u32) -> u32 {
-    if bytes == 0 {
+pub(crate) const fn descriptors_for(length_bytes: u32) -> u32 {
+    if length_bytes == 0 {
         1
     } else {
-        bytes.div_ceil(PAGE_BYTES)
+        length_bytes.div_ceil(PAGE_BYTES)
     }
 }
 
-/// **Descriptor `i` of `count`** for a transfer of `bytes`, in a region whose first byte is at
+/// **Descriptor `i` of `count`** for a transfer of `length_bytes`, in a region whose first byte is at
 /// `region_direct_memory_access_bus_address` as the bus sees it: the chain page first, then the data pages in order. Every descriptor is the
 /// IDMAC's and chained; the first carries `FS`, the last `LD` and the only completion status, and
 /// each holds a page except the last, which holds what is left.
@@ -534,7 +534,7 @@ pub(crate) const fn descriptor(
     region_direct_memory_access_bus_address: u32,
     i: u32,
     count: u32,
-    bytes: u32,
+    length_bytes: u32,
 ) -> [u32; 4] {
     let last = i + 1 == count;
     let mut word_0 = DESCRIPTOR_OWNED_BY_CONTROLLER | DESCRIPTOR_CHAINED;
@@ -547,7 +547,7 @@ pub(crate) const fn descriptor(
         word_0 |= DESCRIPTOR_DISABLE_INTERRUPT_ON_COMPLETION;
     }
     let size = if last {
-        bytes - i * PAGE_BYTES
+        length_bytes - i * PAGE_BYTES
     } else {
         PAGE_BYTES
     };
@@ -581,10 +581,10 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         &mut self,
         engine: &mut InternalDirectMemoryAccess<D>,
         command: &Command,
-        bytes: u32,
+        length_bytes: u32,
     ) -> Result<[u32; 4], Error> {
-        let count = descriptors_for(bytes);
-        engine.write_chain(bytes);
+        let count = descriptors_for(length_bytes);
+        engine.write_chain(length_bytes);
         engine.region_mut().barrier();
         engine.controller_may_reach_region = true;
         let result = self
@@ -950,12 +950,14 @@ mod tests {
         );
         assert_eq!(
             new(BASE, 1),
-            Err(NewEngineErrorKind::Size { bytes: PAGE_BYTES })
+            Err(NewEngineErrorKind::Size {
+                size_bytes: PAGE_BYTES
+            })
         );
         assert_eq!(
             new(BASE, 258),
             Err(NewEngineErrorKind::Size {
-                bytes: 258 * PAGE_BYTES
+                size_bytes: 258 * PAGE_BYTES
             })
         );
         assert_eq!(new(BASE, 257), Ok(256 * PAGE_BYTES));
@@ -1010,7 +1012,7 @@ mod tests {
         assert!(core::error::Error::source(&error).is_none());
         let back = error.into_inner();
         assert_eq!(back.direct_memory_access_bus_address(), BASE + 8);
-        assert_eq!(back.bytes(), 2 * PAGE_BYTES);
+        assert_eq!(back.size_bytes(), 2 * PAGE_BYTES);
     }
 
     /// **Written one way, read the other.** A round trip through one path would pass with both
@@ -1130,7 +1132,7 @@ mod tests {
         let too_small = |command| {
             Err(BlockTransferError::Host(Error::RegionTooSmall {
                 command,
-                data_bytes: 17 * 512,
+                data_length_bytes: 17 * 512,
                 capacity_bytes: 16 * 512,
             }))
         };

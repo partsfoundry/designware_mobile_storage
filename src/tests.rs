@@ -1014,22 +1014,22 @@ fn every_data_phase_busy_and_direct_memory_access_error_displays_its_sentence() 
         (
             Error::BufferLength {
                 command: 17,
-                data_bytes: 512,
-                buffer_bytes: 1024,
+                data_length_bytes: 512,
+                buffer_size_bytes: 1024,
             },
             "the data phase of command 17 moves 512 bytes, not 1024",
         ),
         (
             Error::PartialWord {
                 command: 17,
-                data_bytes: 6,
+                data_length_bytes: 6,
             },
             "the data phase of command 17 moves 6 bytes, not whole words",
         ),
         (
             Error::RegionTooSmall {
                 command: 18,
-                data_bytes: 8704,
+                data_length_bytes: 8704,
                 capacity_bytes: 8192,
             },
             "the data phase of command 18 moves 8704 bytes, more than the 8192 the region holds",
@@ -1076,7 +1076,7 @@ fn every_region_refusal_displays_its_sentence() {
             "the region at 0x1001 does not start on a page",
         ),
         (
-            Refusal::Size { bytes: 4096 },
+            Refusal::Size { size_bytes: 4096 },
             "a region of 4096 bytes is not a descriptor page and data pages",
         ),
         (

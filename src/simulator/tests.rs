@@ -104,11 +104,11 @@ fn card_state(s: &mut SimulatedHostController) -> Option<u32> {
     send(s, 13, 0).map(|r1| r1 >> 9 & 0xf)
 }
 
-/// Start a read of `bytes` from block 0 (`CMD17`, or `CMD18` with more than a block).
-fn start_read(s: &mut SimulatedHostController, bytes: u32, flags: u32) -> u32 {
+/// Start a read of `length_bytes` from block 0 (`CMD17`, or `CMD18` with more than a block).
+fn start_read(s: &mut SimulatedHostController, length_bytes: u32, flags: u32) -> u32 {
     s.write(BLOCK_SIZE_BYTES_REGISTER, 512);
-    s.write(BYTE_COUNT_REGISTER, bytes);
-    let index = if bytes > 512 { 18 } else { 17 };
+    s.write(BYTE_COUNT_REGISTER, length_bytes);
+    let index = if length_bytes > 512 { 18 } else { 17 };
     command(s, index, 0, COMMAND_DATA_EXPECTED | flags).0
 }
 
@@ -468,10 +468,17 @@ fn attach(s: &mut SimulatedHostController, control: u32, bus_mode: u32) -> Memor
 const INTERNAL_DIRECT_MEMORY_ACCESS_ON: u32 =
     CONTROL_USE_INTERNAL_DIRECT_MEMORY_ACCESS_CONTROLLER | CONTROL_DIRECT_MEMORY_ACCESS_ENABLE;
 
-/// Write the descriptor at byte `at` of `memory`: `word_0`, a buffer of `bytes` at byte `buffer`,
+/// Write the descriptor at byte `at` of `memory`: `word_0`, a buffer of `length_bytes` at byte `buffer`,
 /// and the next descriptor at byte `next`.
-fn put_descriptor(memory: &Memory, at: usize, word_0: u32, bytes: u32, buffer: u32, next: u32) {
-    let words = [word_0, bytes, BASE + buffer, BASE + next];
+fn put_descriptor(
+    memory: &Memory,
+    at: usize,
+    word_0: u32,
+    length_bytes: u32,
+    buffer: u32,
+    next: u32,
+) {
+    let words = [word_0, length_bytes, BASE + buffer, BASE + next];
     let mut bus = memory.bus();
     for (i, w) in words.iter().enumerate() {
         bus.bytes[at + 4 * i..at + 4 * i + 4].copy_from_slice(&w.to_le_bytes());

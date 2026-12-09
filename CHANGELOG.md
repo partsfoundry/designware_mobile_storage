@@ -3,6 +3,15 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.8
+
+- Breaking: names ruled 2026-12-09. A number of bytes puts a quantity word before `_bytes`.
+  `command::Data::block_bytes` is `block_size_bytes`, and the parameters of `Data::read` and
+  `Data::write` follow. `Error::BufferLength { data_bytes, buffer_bytes }` is
+  `{ data_length_bytes, buffer_size_bytes }`, and the `data_bytes` of `PartialWord` and
+  `RegionTooSmall` is `data_length_bytes`. `DirectMemoryAccessRegion::bytes` is `size_bytes`, and
+  the `bytes` of `NewEngineErrorKind::Size` is `size_bytes`.
+
 ## 0.1.0-pre.7
 
 - Breaking: names ruled 2026-12-03. The word is `id` everywhere in a name, also inside an expanded

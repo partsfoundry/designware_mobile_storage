@@ -70,21 +70,25 @@ fn a_chain_describes_its_bytes_inside_the_region() {
         u64::from(region_direct_memory_access_bus_address) + u64::from((pages + 1) * PAGE_BYTES)
             <= 1 << 32,
     );
-    let bytes: u32 = kani::any();
-    kani::assume((1..=pages * PAGE_BYTES).contains(&bytes));
-    let count = descriptors_for(bytes);
+    let length_bytes: u32 = kani::any();
+    kani::assume((1..=pages * PAGE_BYTES).contains(&length_bytes));
+    let count = descriptors_for(length_bytes);
     assert!((1..=pages).contains(&count));
     let i: u32 = kani::any();
     kani::assume(i < count);
-    let [word_0, size, buffer, next] =
-        descriptor(region_direct_memory_access_bus_address, i, count, bytes);
+    let [word_0, size, buffer, next] = descriptor(
+        region_direct_memory_access_bus_address,
+        i,
+        count,
+        length_bytes,
+    );
     assert!((1..=PAGE_BYTES).contains(&size));
     assert!(
         buffer >= region_direct_memory_access_bus_address + PAGE_BYTES
             && buffer - region_direct_memory_access_bus_address + size <= (pages + 1) * PAGE_BYTES
     );
     if i + 1 == count {
-        assert!(i * PAGE_BYTES + size == bytes);
+        assert!(i * PAGE_BYTES + size == length_bytes);
         assert!(word_0 & crate::internal_direct_memory_access::DESCRIPTOR_LAST != 0);
     } else {
         assert!(
@@ -239,25 +243,25 @@ unsafe impl DirectMemoryAccessRegion for AdversarialRegion {
         self.direct_memory_access_bus_address
     }
 
-    fn bytes(&self) -> u32 {
+    fn size_bytes(&self) -> u32 {
         3 * PAGE_BYTES
     }
 
     fn read_u32(&self, offset: u32) -> u32 {
-        assert!(u64::from(offset) + 4 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + 4 <= u64::from(self.size_bytes()));
         kani::any()
     }
 
     fn write_u32(&mut self, offset: u32, _value: u32) {
-        assert!(u64::from(offset) + 4 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + 4 <= u64::from(self.size_bytes()));
     }
 
     fn read_bytes(&self, offset: u32, out: &mut [u8]) {
-        assert!(u64::from(offset) + out.len() as u64 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + out.len() as u64 <= u64::from(self.size_bytes()));
     }
 
     fn write_bytes(&mut self, offset: u32, source: &[u8]) {
-        assert!(u64::from(offset) + source.len() as u64 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + source.len() as u64 <= u64::from(self.size_bytes()));
     }
 
     fn barrier(&mut self) {}
@@ -309,9 +313,9 @@ fn a_wait_returns_at_the_first_reading_past_its_deadline() {
 fn the_direct_memory_access_wait_returns_once_its_deadline_has_passed() {
     let past_from: usize = kani::any();
     kani::assume((1..=2).contains(&past_from));
-    let bytes: u32 = kani::any();
-    kani::assume((1..=2 * PAGE_BYTES).contains(&bytes));
-    let count = descriptors_for(bytes);
+    let length_bytes: u32 = kani::any();
+    kani::assume((1..=2 * PAGE_BYTES).contains(&length_bytes));
+    let count = descriptors_for(length_bytes);
     let window = AdversarialWindowAndClock::new(
         DATA_DEADLINE_MICROSECONDS,
         past_from,
@@ -351,7 +355,7 @@ fn the_direct_memory_access_wait_returns_once_its_deadline_has_passed() {
         kani::any(),
         Response::R1,
         Data {
-            block_bytes: 512,
+            block_size_bytes: 512,
             blocks,
             is_write: kani::any(),
         },
@@ -463,7 +467,7 @@ impl RegisterWindowAndClock for AdversarialWindowAndRunningClock {
 fn a_command_word_sends_only_the_command_asked_for() {
     let data = if kani::any() {
         Some(Data {
-            block_bytes: kani::any(),
+            block_size_bytes: kani::any(),
             blocks: kani::any(),
             is_write: kani::any(),
         })
@@ -583,7 +587,7 @@ fn a_queue_transfer_stays_inside_its_buffer() {
     kani::assume((1..=2).contains(&blocks));
     let write: bool = kani::any();
     let data = Data {
-        block_bytes: 4 * words,
+        block_size_bytes: 4 * words,
         blocks,
         is_write: write,
     };
@@ -664,7 +668,7 @@ fn a_failed_multiple_block_data_phase_is_stopped() {
     };
     let write: bool = kani::any();
     let data = Data {
-        block_bytes: 4,
+        block_size_bytes: 4,
         blocks: 2,
         is_write: write,
     };
@@ -1232,25 +1236,25 @@ unsafe impl DirectMemoryAccessRegion for ClosedRegion {
         self.direct_memory_access_bus_address
     }
 
-    fn bytes(&self) -> u32 {
+    fn size_bytes(&self) -> u32 {
         3 * PAGE_BYTES
     }
 
     fn read_u32(&self, offset: u32) -> u32 {
-        assert!(u64::from(offset) + 4 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + 4 <= u64::from(self.size_bytes()));
         0
     }
 
     fn write_u32(&mut self, offset: u32, _value: u32) {
-        assert!(u64::from(offset) + 4 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + 4 <= u64::from(self.size_bytes()));
     }
 
     fn read_bytes(&self, offset: u32, out: &mut [u8]) {
-        assert!(u64::from(offset) + out.len() as u64 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + out.len() as u64 <= u64::from(self.size_bytes()));
     }
 
     fn write_bytes(&mut self, offset: u32, source: &[u8]) {
-        assert!(u64::from(offset) + source.len() as u64 <= u64::from(self.bytes()));
+        assert!(u64::from(offset) + source.len() as u64 <= u64::from(self.size_bytes()));
     }
 
     fn barrier(&mut self) {}
