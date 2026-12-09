@@ -44,7 +44,7 @@ src/internal_direct_memory_access.rs: replace | with & in HostController<R, D>::
 # Equivalent: the two comparisons differ only where both branches give the same value.
 src/card.rs: replace > with >= in extract_bits (2 mutants) # a width of exactly 32 is clamped to 32 either way; at `shift + width == 32` the next word's bits land at bit `width` and up, which the mask clears
 src/host_controller.rs: replace > with >= in queue_step # a queue count equal to the depth is clamped to the depth either way
-src/host_controller.rs: replace < with <= in queue_step # at `length_bytes == remaining` both branches return the same number
+src/host_controller.rs: replace < with <= in queue_step # at `length_bytes == remaining_bytes` both branches return the same number
 
 # Unreachable: `NoDirectMemoryAccess` is uninhabited, so no value exists to call these on.
 src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::direct_memory_access_bus_address -> u64 with 0 # a method of an uninhabited type is never called
