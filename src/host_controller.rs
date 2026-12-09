@@ -168,9 +168,9 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// The bytes the data phase moves.
-        data_bytes: u32,
+        data_length_bytes: u32,
         /// The bytes the buffer holds.
-        buffer_bytes: usize,
+        buffer_size_bytes: usize,
     },
     /// The data phase is not a whole number of 32-bit words, which is all the controller moves.
     #[non_exhaustive]
@@ -178,7 +178,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// The bytes the data phase moves.
-        data_bytes: u32,
+        data_length_bytes: u32,
     },
     /// The data phase is larger than the IDMAC region's data pages.
     #[non_exhaustive]
@@ -186,7 +186,7 @@ pub enum Error {
         /// The command's index.
         command: u8,
         /// The bytes the data phase moves.
-        data_bytes: u32,
+        data_length_bytes: u32,
         /// The bytes the region's data pages hold.
         capacity_bytes: u32,
     },
@@ -271,26 +271,26 @@ impl core::fmt::Display for Error {
             }
             Self::BufferLength {
                 command,
-                data_bytes,
-                buffer_bytes,
+                data_length_bytes,
+                buffer_size_bytes,
             } => write!(
                 f,
-                "the data phase of command {command} moves {data_bytes} bytes, not {buffer_bytes}"
+                "the data phase of command {command} moves {data_length_bytes} bytes, not {buffer_size_bytes}"
             ),
             Self::PartialWord {
                 command,
-                data_bytes,
+                data_length_bytes,
             } => write!(
                 f,
-                "the data phase of command {command} moves {data_bytes} bytes, not whole words"
+                "the data phase of command {command} moves {data_length_bytes} bytes, not whole words"
             ),
             Self::RegionTooSmall {
                 command,
-                data_bytes,
+                data_length_bytes,
                 capacity_bytes,
             } => write!(
                 f,
-                "the data phase of command {command} moves {data_bytes} bytes, more than the {capacity_bytes} the region holds"
+                "the data phase of command {command} moves {data_length_bytes} bytes, more than the {capacity_bytes} the region holds"
             ),
             Self::BusyBeforeCommand { command } => write!(
                 f,
@@ -550,9 +550,9 @@ pub(crate) const fn queue_step(
         filled
     };
     let words = if write { depth_words - filled } else { filled };
-    let bytes = words.saturating_mul(4);
-    if bytes < remaining_bytes {
-        bytes
+    let length_bytes = words.saturating_mul(4);
+    if length_bytes < remaining_bytes {
+        length_bytes
     } else {
         remaining_bytes
     }
@@ -890,7 +890,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             self.registers
                 .write(registers::BYTE_COUNT_REGISTER, d.total_bytes());
             self.registers
-                .write(registers::BLOCK_SIZE_BYTES_REGISTER, d.block_bytes);
+                .write(registers::BLOCK_SIZE_BYTES_REGISTER, d.block_size_bytes);
             self.reset_queue()?;
             if let Some(chain) = internal_direct_memory_access_chain {
                 self.internal_direct_memory_access_start(chain)?;
@@ -1029,7 +1029,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             if d.total_bytes() > engine.capacity() {
                 return Err(Error::RegionTooSmall {
                     command: command.index,
-                    data_bytes: d.total_bytes(),
+                    data_length_bytes: d.total_bytes(),
                     capacity_bytes: engine.capacity(),
                 });
             }
@@ -1083,7 +1083,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
             if d.total_bytes() > engine.capacity() {
                 return Err(Error::RegionTooSmall {
                     command: command.index,
-                    data_bytes: d.total_bytes(),
+                    data_length_bytes: d.total_bytes(),
                     capacity_bytes: engine.capacity(),
                 });
             }
@@ -1221,9 +1221,9 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     }
 }
 
-/// **The data phase of `command`, checked against a buffer of `buffer_bytes`** moving the data
+/// **The data phase of `command`, checked against a buffer of `buffer_size_bytes`** moving the data
 /// `is_write` says, before anything is sent. Each refusal names its own cause.
-fn data_phase(command: &Command, is_write: bool, buffer_bytes: usize) -> Result<Data, Error> {
+fn data_phase(command: &Command, is_write: bool, buffer_size_bytes: usize) -> Result<Data, Error> {
     let command_index = command.index;
     let Some(d) = command.data else {
         return Err(Error::NoDataPhase {
@@ -1235,17 +1235,17 @@ fn data_phase(command: &Command, is_write: bool, buffer_bytes: usize) -> Result<
             command: command_index,
         });
     }
-    if buffer_bytes as u64 != u64::from(d.total_bytes()) {
+    if buffer_size_bytes as u64 != u64::from(d.total_bytes()) {
         return Err(Error::BufferLength {
             command: command_index,
-            data_bytes: d.total_bytes(),
-            buffer_bytes,
+            data_length_bytes: d.total_bytes(),
+            buffer_size_bytes,
         });
     }
     if !d.total_bytes().is_multiple_of(4) {
         return Err(Error::PartialWord {
             command: command_index,
-            data_bytes: d.total_bytes(),
+            data_length_bytes: d.total_bytes(),
         });
     }
     Ok(d)

@@ -14,6 +14,6 @@ diff --git a/src/host_controller.rs b/src/host_controller.rs
      };
 -    let words = if write { depth_words - filled } else { filled };
 +    let words = if write { depth_words } else { filled };
-     let bytes = words.saturating_mul(4);
-     if bytes < remaining_bytes {
-         bytes
+     let length_bytes = words.saturating_mul(4);
+     if length_bytes < remaining_bytes {
+         length_bytes

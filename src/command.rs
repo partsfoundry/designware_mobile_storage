@@ -179,7 +179,7 @@ impl Response {
 pub struct Data {
     /// Bytes per block, the `BLKSIZ` value. 512 for every block transfer this driver makes.
     #[doc(alias = "block size")]
-    pub block_bytes: u32,
+    pub block_size_bytes: u32,
     /// How many blocks. Above one, the controller sends `CMD12` by itself at the end.
     pub blocks: u32,
     /// True for a write to the card.
@@ -187,7 +187,7 @@ pub struct Data {
 }
 
 impl Data {
-    /// **A data phase read from the card**: `blocks` blocks of `block_bytes` bytes each.
+    /// **A data phase read from the card**: `blocks` blocks of `block_size_bytes` bytes each.
     ///
     /// ```
     /// use designware_mobile_storage::command::{Command, Data, READ_SINGLE_BLOCK, Response};
@@ -197,15 +197,15 @@ impl Data {
     /// assert_eq!(read.data.map(|data| data.is_write), Some(false));
     /// ```
     #[must_use]
-    pub const fn read(block_bytes: u32, blocks: u32) -> Self {
+    pub const fn read(block_size_bytes: u32, blocks: u32) -> Self {
         Data {
-            block_bytes,
+            block_size_bytes,
             blocks,
             is_write: false,
         }
     }
 
-    /// **A data phase written to the card**: `blocks` blocks of `block_bytes` bytes each.
+    /// **A data phase written to the card**: `blocks` blocks of `block_size_bytes` bytes each.
     ///
     /// ```
     /// use designware_mobile_storage::command::{Command, Data, Response, WRITE_BLOCK};
@@ -215,9 +215,9 @@ impl Data {
     /// assert_eq!(write.data.map(|data| data.is_write), Some(true));
     /// ```
     #[must_use]
-    pub const fn write(block_bytes: u32, blocks: u32) -> Self {
+    pub const fn write(block_size_bytes: u32, blocks: u32) -> Self {
         Data {
-            block_bytes,
+            block_size_bytes,
             blocks,
             is_write: true,
         }
@@ -228,7 +228,7 @@ impl Data {
     /// buffer check before this is ever written.
     #[must_use]
     pub(crate) const fn total_bytes(&self) -> u32 {
-        self.block_bytes.saturating_mul(self.blocks)
+        self.block_size_bytes.saturating_mul(self.blocks)
     }
 }
 
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn a_data_phase_reads_or_writes_as_its_constructor_says() {
-        let fields = |data: Data| (data.block_bytes, data.blocks, data.is_write);
+        let fields = |data: Data| (data.block_size_bytes, data.blocks, data.is_write);
         assert_eq!(fields(Data::read(512, 8)), (512, 8, false));
         assert_eq!(fields(Data::write(512, 8)), (512, 8, true));
         let word = |data| Command::with_data(WRITE_BLOCK, 0, Response::R1, data).register_word();

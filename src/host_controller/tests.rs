@@ -409,8 +409,8 @@ fn a_buffer_or_direction_that_does_not_match_the_command_is_refused_unsent() {
         h.read_data(&read, &mut buffer),
         Err(Error::BufferLength {
             command: 17,
-            data_bytes: 512,
-            buffer_bytes: 1024
+            data_length_bytes: 512,
+            buffer_size_bytes: 1024
         })
     );
     assert_eq!(
@@ -421,8 +421,8 @@ fn a_buffer_or_direction_that_does_not_match_the_command_is_refused_unsent() {
         h.write_data(&write, &buffer),
         Err(Error::BufferLength {
             command: WRITE_BLOCK,
-            data_bytes: 512,
-            buffer_bytes: 1024
+            data_length_bytes: 512,
+            buffer_size_bytes: 1024
         })
     );
     let six = Data::read(6, 1);
@@ -431,7 +431,7 @@ fn a_buffer_or_direction_that_does_not_match_the_command_is_refused_unsent() {
         h.read_data(&partial, &mut buffer[..6]),
         Err(Error::PartialWord {
             command: 17,
-            data_bytes: 6
+            data_length_bytes: 6
         })
     );
     assert!(h.into_registers().commands.is_empty());

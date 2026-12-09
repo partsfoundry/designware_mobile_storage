@@ -75,7 +75,7 @@ unsafe impl DirectMemoryAccessRegion for Memory {
     fn direct_memory_access_bus_address(&self) -> u64 {
         self.bus().base
     }
-    fn bytes(&self) -> u32 {
+    fn size_bytes(&self) -> u32 {
         u32::try_from(self.bus().bytes.len()).unwrap()
     }
     fn read_u32(&self, offset: u32) -> u32 {
@@ -169,7 +169,7 @@ enum State {
 struct Transfer {
     write: bool,
     first_logical_block_address: u64,
-    bytes: usize,
+    length_bytes: usize,
     moved: usize,
     automatic_stop: bool,
     buffer: Vec<u8>,
@@ -656,7 +656,7 @@ impl SimulatedHostController {
             self.land(raw_interrupt_status, answer);
         }
         if answer.is_some() && word & registers::COMMAND_DATA_EXPECTED != 0 {
-            let bytes = *self.register(registers::BYTE_COUNT_REGISTER) as usize;
+            let length_bytes = *self.register(registers::BYTE_COUNT_REGISTER) as usize;
             let write = word & registers::COMMAND_WRITE != 0;
             self.direct_memory_access_write = write;
             if self.is_internal_direct_memory_access_active()
@@ -673,7 +673,7 @@ impl SimulatedHostController {
                 } else {
                     self.logical_block_address(argument)
                 },
-                bytes,
+                length_bytes,
                 moved: 0,
                 automatic_stop: word & registers::COMMAND_SEND_AUTOMATIC_STOP != 0,
                 buffer: Vec::new(),
@@ -688,7 +688,7 @@ impl SimulatedHostController {
                     e[212..216].copy_from_slice(&sectors.to_le_bytes());
                     t.buffer = e;
                 } else {
-                    for i in 0..bytes / 512 {
+                    for i in 0..length_bytes / 512 {
                         let logical_block_address = t.first_logical_block_address as usize + i;
                         t.buffer.extend_from_slice(
                             self.storage
@@ -698,7 +698,10 @@ impl SimulatedHostController {
                         // A read never buffers more than it was asked for. The bound is also what
                         // keeps a miscounted loop from allocating until the machine runs out of
                         // memory, which a mutation run would otherwise suffer.
-                        assert!(t.buffer.len() <= bytes, "a read buffered past its length");
+                        assert!(
+                            t.buffer.len() <= length_bytes,
+                            "a read buffered past its length"
+                        );
                     }
                 }
             }
@@ -735,7 +738,7 @@ impl SimulatedHostController {
             {
                 t.buffer.extend_from_slice(&w.to_le_bytes());
             }
-            if t.buffer.len() >= t.bytes {
+            if t.buffer.len() >= t.length_bytes {
                 let store = self.writes_stored.is_none_or(|n| self.write_commands < n);
                 let nth = self.write_commands;
                 self.write_commands += 1;
@@ -785,7 +788,7 @@ impl SimulatedHostController {
                 return;
             }
             let limit = self.stall_after.unwrap_or(usize::MAX);
-            while self.queue.len() < self.depth && t.moved < t.bytes && t.moved < limit {
+            while self.queue.len() < self.depth && t.moved < t.length_bytes && t.moved < limit {
                 let b = &t.buffer[t.moved..t.moved + 4];
                 self.queue
                     .push_back(u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -802,7 +805,7 @@ impl SimulatedHostController {
                 *self.register(registers::RAW_INTERRUPT_STATUS_REGISTER) |=
                     registers::RAW_INTERRUPT_RECEIVE_QUEUE_DATA_REQUEST;
             }
-            if t.moved >= t.bytes || (self.end_early && t.moved >= limit) {
+            if t.moved >= t.length_bytes || (self.end_early && t.moved >= limit) {
                 self.end(&t);
                 return;
             }

@@ -900,7 +900,7 @@ fn data_command(argument: u32, blocks: u32, write: bool) -> Command {
         argument,
         Response::R1,
         Data {
-            block_bytes: BLOCK_BYTES as u32,
+            block_size_bytes: BLOCK_BYTES as u32,
             blocks,
             is_write: write,
         },
