@@ -9,9 +9,9 @@ README did not say, or said wrongly, with the evidence for each.
 
 - An x86_64 Linux host (Ubuntu 26.04), 80 hardware threads and 125 gigabytes of memory.
 - Rust stable 1.100.1, with the RISC-V bare-metal target already installed.
-- Kani 0.68.0 and CBMC 6.11.0 already installed, so the README's install steps were not measured.
-- The machine was shared: other Kani runs were using it for the whole proof run, so the times
-  below are inflated and do not measure the crate. They do not contradict the README's figures.
+- Kani 0.68.0 and the C Bounded Model Checker (CBMC) 6.11.0 already installed, so the README's install steps were not measured.
+- Other Kani runs shared the machine for the whole proof run, so the times below run long and do
+  not measure the crate. They do not contradict the README's figures.
 
 ## What it took
 
