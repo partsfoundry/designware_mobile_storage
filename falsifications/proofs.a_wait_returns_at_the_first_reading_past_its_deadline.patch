@@ -10,7 +10,7 @@ adversarial clock.
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -305,7 +305,7 @@
+@@ -718,7 +718,7 @@
              if done(&mut self.registers) {
                  return true;
              }

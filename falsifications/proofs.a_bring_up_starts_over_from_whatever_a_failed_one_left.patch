@@ -7,7 +7,7 @@ Expected to fail: `assert!(first.controller_was_reset && first.powered && first.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -211,7 +211,6 @@
+@@ -451,7 +451,6 @@
  >(
      host: &mut HostController<R, D>,
  ) -> Result<bool, InitializationError> {

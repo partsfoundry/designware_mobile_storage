@@ -9,7 +9,7 @@ Expected to fail: the harness's structure 1 bound, `sd.blocks <= 1 << 32`.
 diff --git a/src/card.rs b/src/card.rs
 --- a/src/card.rs
 +++ b/src/card.rs
-@@ -118,7 +118,7 @@
+@@ -131,7 +131,7 @@
                  }
              }
              // (C_SIZE + 1) * 512 KiB, C_SIZE 22 bits.

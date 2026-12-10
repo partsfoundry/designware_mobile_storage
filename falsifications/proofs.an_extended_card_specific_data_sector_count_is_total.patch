@@ -10,7 +10,7 @@ Expected to fail: the harness's check that a buffer under 216 bytes gives 0, and
 diff --git a/src/card.rs b/src/card.rs
 --- a/src/card.rs
 +++ b/src/card.rs
-@@ -197,7 +197,7 @@
+@@ -244,7 +244,7 @@
  #[doc(alias = "ext_csd")]
  #[must_use]
  pub(crate) fn extended_card_specific_data_sectors(extended_card_specific_data: &[u8]) -> u64 {

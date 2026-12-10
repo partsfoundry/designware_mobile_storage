@@ -8,7 +8,7 @@ harness states (the bring-up panics nowhere).
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -688,7 +688,7 @@
+@@ -701,7 +701,7 @@
          if operation_conditions & OPERATION_CONDITIONS_BUSY_DONE != 0 {
              return Ok(operation_conditions);
          }

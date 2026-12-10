@@ -10,7 +10,7 @@ the controller ends in an error with no automatic stop reported.
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -1196,7 +1196,6 @@
+@@ -1211,7 +1211,6 @@
                  & registers::RAW_INTERRUPT_AUTOMATIC_COMMAND_DONE
                  == 0
          {
