@@ -284,6 +284,18 @@ it for the controller's life, and every transfer stops the IDMAC before it retur
 does not clear, the driver leaks the region when you drop the controller or take its window
 back, and never releases it under a controller that may still write it.
 
+## Hardware evidence
+
+Version 0.1.0-pre.8 (tag `v0.1.0-pre.8`, commit `f3cf970`) has run on a VisionFive 2 (JH7110),
+with a microSD card in one slot and an eMMC module in the other, the card clock at 49.5 megahertz.
+
+- Recovery: on each slot, a data timeout injected into an 8-block `CMD18` returned `DataTimeout`.
+  The controller's automatic `CMD12` drew no answer, so the driver sent `CMD12` once. `CMD13` then
+  read the transfer state, and the same 8 blocks read again matched the read before the injection.
+- Busy: on the microSD card, eight single-block (`CMD24`) and eight 8-block (`CMD25`) polled writes
+  released `DAT0` within 3536 microseconds at the longest, 0.35% of the 1 second busy default. The
+  medians were 1072 microseconds for `CMD24` and 410 for `CMD25`.
+
 ## BUGS
 
 - `identify` runs default speed only: 25 megahertz, 4-bit SD, 1-bit eMMC. No tuning, ultra high
@@ -291,14 +303,14 @@ back, and never releases it under a controller that may still write it.
 - Polled, with interrupts masked. `HostController::is_card_present` reads the card-detect line when
   asked, and nothing watches it. Hot removal is untested on a board, and a card pulled during a
   transfer surfaces as `NoResponse`. No write-protect handling.
-- After a failed multi-block transfer the driver sends `CMD12` itself. That sequence has run only
-  against the simulated card.
-- The default deadlines come from the SD specification, not from busy times measured on a board.
-  `HostController::set_deadlines` lengthens them.
+- The default deadlines come from the SD specification. One microSD card's busy times sit
+  inside them (see [Hardware evidence](#hardware-evidence)), and no eMMC busy time has been
+  measured. `HostController::set_deadlines` lengthens them.
 - The driver refuses a 16- or 64-bit FIFO. The IDMAC builds only 32-bit descriptors, so its region
   must sit below 4 GiB.
 - Both the polled path and the IDMAC have read and written a microSD card on a board, the writes
-  only to the sectors before the first partition. No eMMC has run on either path.
+  only to the sectors before the first partition. An eMMC has run identification and the 8-block
+  reads of the recovery above, and nothing else.
 - The IDMAC moves at most its region's data pages per command and copies through them once each way.
 - The proof that the card clock stays at or below the target covers a 50 megahertz base only. With a
   symbolic base, every solver tried ran past five minutes, even with the base bounded to 2^28.
