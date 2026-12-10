@@ -217,9 +217,6 @@ cargo kani --harness proofs::the_clock_divider_is_total --exact
 
 A passing run prints several things that look alarming. All of them are expected:
 
-- Fourteen `warning: trailing semicolon in macro used in expression position` future-compatibility
-  warnings, the first at `src/command.rs:252`. They come from Kani's toolchain, and a stable
-  build shows none.
 - `warning: use of an unstable feature`, which Kani sets for itself.
 - `warning: Found the following unsupported constructs: caller_location (1), foreign function (1)`,
   followed by "Verification will fail if one or more of these constructs is reachable". A harness
