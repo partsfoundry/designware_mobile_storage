@@ -1,3 +1,5 @@
 # The crate's own name opens the README, which is also the crate root documentation, and the
-# README's title is the package name as plain text. Every other identifier in a doc takes backticks.
-doc-valid-idents = ["..", "designware_mobile_storage"]
+# README's title is the package name as plain text. VisionFive names a board, a proper noun, so
+# backticks would say "an identifier you could type" where the word names something in the world.
+# Every other identifier in a doc takes backticks.
+doc-valid-idents = ["..", "designware_mobile_storage", "VisionFive"]
