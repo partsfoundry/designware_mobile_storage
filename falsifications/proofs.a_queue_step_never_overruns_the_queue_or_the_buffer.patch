@@ -8,7 +8,7 @@ Expected to fail: `assert!(n <= (depth - filled) * 4)`, on any write with a nonz
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -185,7 +185,7 @@
+@@ -549,7 +549,7 @@
      } else {
          filled
      };

@@ -9,7 +9,7 @@ adversarial clock.
 diff --git a/src/internal_direct_memory_access.rs b/src/internal_direct_memory_access.rs
 --- a/src/internal_direct_memory_access.rs
 +++ b/src/internal_direct_memory_access.rs
-@@ -428,7 +428,7 @@
+@@ -710,7 +710,7 @@
                  return Ok(());
              }
              let now = self.registers.now_microseconds();

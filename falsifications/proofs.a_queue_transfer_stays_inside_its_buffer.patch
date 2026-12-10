@@ -10,7 +10,7 @@ property the harness states (the buffer is indexed only inside it).
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -551,7 +551,7 @@
+@@ -1048,7 +1048,7 @@
                  registers::RAW_INTERRUPT_RECEIVE_QUEUE_DATA_REQUEST,
                  (buffer.len() - done) as u32,
              )?;

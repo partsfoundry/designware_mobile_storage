@@ -10,7 +10,7 @@ Expected to fail: the assertion that a `BadResponse` carries `RCRC` or `RE`, on 
 diff --git a/src/host_controller.rs b/src/host_controller.rs
 --- a/src/host_controller.rs
 +++ b/src/host_controller.rs
-@@ -822,8 +822,9 @@
+@@ -944,8 +944,9 @@
              });
          }
          if status & registers::RAW_INTERRUPT_RESPONSE_TIMEOUT != 0 {

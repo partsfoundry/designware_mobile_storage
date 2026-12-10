@@ -9,7 +9,7 @@ admits the block.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -917,7 +917,7 @@
+@@ -921,7 +921,7 @@
      if blocks > u64::from(MAXIMUM_BLOCKS_PER_COMMAND) {
          return Err(BlockTransferError::TooManyBlocks { blocks: count });
      }

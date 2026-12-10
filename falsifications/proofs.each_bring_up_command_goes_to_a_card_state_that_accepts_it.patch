@@ -8,7 +8,7 @@ Expected to fail: `assert!(card.illegal_commands == 0)`.
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -546,7 +546,7 @@
+@@ -561,7 +561,7 @@
      let r1 = host
          .send_command(&Command::new(
              command::SELECT_CARD,

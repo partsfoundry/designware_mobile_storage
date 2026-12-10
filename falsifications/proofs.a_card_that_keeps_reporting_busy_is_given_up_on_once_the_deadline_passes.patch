@@ -8,7 +8,7 @@ Expected to fail: the assertion in `BusyForeverCard::write` that power-up sends 
 diff --git a/src/sd.rs b/src/sd.rs
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -689,7 +689,7 @@
+@@ -702,7 +702,7 @@
              return Ok(operation_conditions);
          }
          if host.registers_mut().now_microseconds().wrapping_sub(start)

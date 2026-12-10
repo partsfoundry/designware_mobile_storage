@@ -9,7 +9,7 @@ or more blocks.
 diff --git a/src/command.rs b/src/command.rs
 --- a/src/command.rs
 +++ b/src/command.rs
-@@ -239,7 +239,7 @@
+@@ -297,7 +297,7 @@
          }
          if let Some(d) = self.data {
              w |= registers::COMMAND_DATA_EXPECTED;
