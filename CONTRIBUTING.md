@@ -4,15 +4,11 @@ Issues first: the bug report and feature request forms are the front door, and b
 off so a report lands in a shape somebody can act on. Changes go through pull requests; the
 shared workflows are the gate, and a red job names its own fix.
 
-## Disclosure
+## Who contributes
 
-This project's code is written by AI agents working in parallel, with one human reviewing the
-design and the outcomes. That is disclosed rather than hidden, and it is the standing rule for
-anything that lands here. Outside contributions
-are welcome and reviewed the same way as agent-written ones: by what the diff does and what the
-proofs say. A pull request written by an agent opens by saying so, in its first line, because the
-account that pushes it is the maintainer's. A person outside the project who submits a change may use any tools they like
-and does not need to say which.
+Outside contributions are welcome and are reviewed by what the diff does and what the proofs say.
+Contributors may use any tools they like. Whether to say which is up to the author; the project
+neither requires nor forbids it.
 
 ## What the gates will ask of a change
 
