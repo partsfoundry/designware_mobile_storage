@@ -250,6 +250,109 @@ pub(crate) fn extended_card_specific_data_sectors(extended_card_specific_data: &
     }
 }
 
+/// **The bus mode `BUS_WIDTH` selects**, JEDEC JESD84-B51 Table 145 read over bits 3:0 of byte
+/// 183: 0 is 1-bit, 1 is 4-bit, 2 is 8-bit, 5 is 4-bit double data rate and 6 is 8-bit double
+/// data rate. Bit 7 is the enhanced strobe flag and bits 6:4 are reserved, so neither changes
+/// the mode. Any other low nibble is reserved and reads as [`Reserved`](Self::Reserved); the raw
+/// byte stays readable beside the mode, so a reserved value still shows.
+///
+/// A later release may name a mode this table reserves, so the enum is not built outside this
+/// crate and a `match` on it needs a wildcard arm.
+#[doc(alias = "bus width")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExtendedCardSpecificDataBusWidthMode {
+    /// Low nibble 0: one data line.
+    OneBit,
+    /// Low nibble 1: four data lines.
+    FourBit,
+    /// Low nibble 2: eight data lines.
+    EightBit,
+    /// Low nibble 5: four data lines, double data rate.
+    FourBitDoubleDataRate,
+    /// Low nibble 6: eight data lines, double data rate.
+    EightBitDoubleDataRate,
+    /// Any other low nibble: reserved by the standard the register was read against.
+    Reserved,
+}
+
+impl ExtendedCardSpecificDataBusWidthMode {
+    /// **The mode a `BUS_WIDTH` byte selects**, over bits 3:0.
+    #[must_use]
+    pub(crate) const fn from_bus_width_byte(bus_width_byte: u8) -> Self {
+        match bus_width_byte & 0x0f {
+            0 => ExtendedCardSpecificDataBusWidthMode::OneBit,
+            1 => ExtendedCardSpecificDataBusWidthMode::FourBit,
+            2 => ExtendedCardSpecificDataBusWidthMode::EightBit,
+            5 => ExtendedCardSpecificDataBusWidthMode::FourBitDoubleDataRate,
+            6 => ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate,
+            _ => ExtendedCardSpecificDataBusWidthMode::Reserved,
+        }
+    }
+}
+
+/// **The extended card-specific data register (`EXT_CSD`), decoded** to the fields a transcript
+/// names beside the one the driver uses: JEDEC JESD84-B51 byte offsets, as the bench that
+/// asked for this register prints them.
+///
+/// A later release may decode more of the register, so the struct is not built outside this
+/// crate; its fields stay readable. The enum [`BusWidth`](crate::sd::BusWidth) names a bus in
+/// lines, which is not a mode: `BUS_WIDTH` also names the double data rate modes, so its parsed
+/// form is the separate [`ExtendedCardSpecificDataBusWidthMode`].
+#[doc(alias = "ext_csd")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ExtendedCardSpecificData {
+    /// `SEC_COUNT`, bytes 212 to 215, little-endian: the capacity in 512-byte sectors, held in a
+    /// `u64` as [`Card::blocks`](crate::sd::Card::blocks) is.
+    pub sector_count: u64,
+    /// `EXT_CSD_REV`, byte 192.
+    pub revision: u8,
+    /// `DEVICE_TYPE`, byte 196: the bus speed modes the device supports.
+    pub device_type: u8,
+    /// `BUS_WIDTH`, byte 183, raw: bits 3:0 select the mode
+    /// [`bus_width_mode`](Self::bus_width_mode) names, bit 7 is the enhanced strobe flag and
+    /// bits 6:4 are reserved.
+    pub bus_width: u8,
+    /// `HS_TIMING`, byte 185.
+    pub high_speed_timing: u8,
+    /// `PARTITION_CONFIG`, byte 179: which partition boots and which one access reaches.
+    pub partition_config: u8,
+    /// `BOOT_SIZE_MULT`, byte 226: each boot partition is this many units of 128 KiB.
+    pub boot_size_multiplier: u8,
+    /// `RPMB_SIZE_MULT`, byte 168: the replay protected partition in units of 128 KiB.
+    pub replay_protected_size_multiplier: u8,
+}
+
+impl ExtendedCardSpecificData {
+    /// **Decode the register from its 512 bytes.** Every field is a byte at a fixed offset, or
+    /// the four `SEC_COUNT` bytes, so no offset here can run past the array.
+    #[must_use]
+    pub(crate) const fn from_register(register: &[u8; 512]) -> ExtendedCardSpecificData {
+        ExtendedCardSpecificData {
+            sector_count: u32::from_le_bytes([
+                register[212],
+                register[213],
+                register[214],
+                register[215],
+            ]) as u64,
+            revision: register[192],
+            device_type: register[196],
+            bus_width: register[183],
+            high_speed_timing: register[185],
+            partition_config: register[179],
+            boot_size_multiplier: register[226],
+            replay_protected_size_multiplier: register[168],
+        }
+    }
+
+    /// **The bus mode the raw [`bus_width`](Self::bus_width) byte selects.**
+    #[must_use]
+    pub const fn bus_width_mode(&self) -> ExtendedCardSpecificDataBusWidthMode {
+        ExtendedCardSpecificDataBusWidthMode::from_bus_width_byte(self.bus_width)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +444,124 @@ mod tests {
         e[212..216].copy_from_slice(&0x01d2_0000u32.to_le_bytes());
         assert_eq!(extended_card_specific_data_sectors(&e), 0x01d2_0000);
         assert_eq!(extended_card_specific_data_sectors(&e[..100]), 0);
+    }
+
+    /// Every field comes from its JEDEC byte offset, the sector count little-endian over all
+    /// four bytes and each multiplier over its own byte, so a field read one byte early or
+    /// late, or a count truncated to three bytes, reads a value this table does not hold.
+    #[test]
+    fn the_extended_card_specific_data_fields_come_from_their_byte_offsets() {
+        let mut register = [0u8; 512];
+        register[212..216].copy_from_slice(&0x89ab_cdefu32.to_le_bytes());
+        register[192] = 0x11;
+        register[196] = 0x22;
+        register[183] = 0x06;
+        register[185] = 0x33;
+        register[179] = 0x44;
+        register[226] = 0x55;
+        register[168] = 0x66;
+        let decoded = ExtendedCardSpecificData::from_register(&register);
+        assert_eq!(
+            decoded,
+            ExtendedCardSpecificData {
+                sector_count: 0x89ab_cdef,
+                revision: 0x11,
+                device_type: 0x22,
+                bus_width: 0x06,
+                high_speed_timing: 0x33,
+                partition_config: 0x44,
+                boot_size_multiplier: 0x55,
+                replay_protected_size_multiplier: 0x66,
+            }
+        );
+        assert_eq!(
+            decoded.bus_width_mode(),
+            ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate
+        );
+    }
+
+    /// The bus mode follows bits 3:0 alone: the enhanced strobe bit and the reserved bits
+    /// above the nibble change nothing, every named nibble reads as its mode and every other
+    /// nibble reads as reserved.
+    #[test]
+    fn the_extended_bus_width_mode_follows_its_low_nibble_and_reserves_the_rest() {
+        use ExtendedCardSpecificDataBusWidthMode::*;
+        for (byte, mode) in [
+            (0x00, OneBit),
+            (0x01, FourBit),
+            (0x02, EightBit),
+            (0x05, FourBitDoubleDataRate),
+            (0x06, EightBitDoubleDataRate),
+            (0x80, OneBit),
+            (0x85, FourBitDoubleDataRate),
+            (0x86, EightBitDoubleDataRate),
+            (0x71, FourBit),
+            (0xf2, EightBit),
+            (0x03, Reserved),
+            (0x04, Reserved),
+            (0x07, Reserved),
+            (0x08, Reserved),
+            (0x0f, Reserved),
+            (0x87, Reserved),
+            (0xff, Reserved),
+        ] {
+            assert_eq!(
+                ExtendedCardSpecificDataBusWidthMode::from_bus_width_byte(byte),
+                mode,
+                "byte {byte:#04x}"
+            );
+        }
+        for byte in 0..=255u8 {
+            assert_eq!(
+                ExtendedCardSpecificDataBusWidthMode::from_bus_width_byte(byte),
+                ExtendedCardSpecificDataBusWidthMode::from_bus_width_byte(byte & 0x0f),
+                "byte {byte:#04x}"
+            );
+        }
+    }
+
+    /// Extreme registers decode to extreme fields: all zero is a zero sector count, zero
+    /// multipliers and the 1-bit mode, and all ones is the largest sector count a 32-bit
+    /// field holds, every byte field and both size multipliers at their largest, and a
+    /// reserved bus mode.
+    #[test]
+    fn extreme_extended_card_specific_data_registers_decode_to_extreme_fields() {
+        let zero = ExtendedCardSpecificData::from_register(&[0u8; 512]);
+        assert_eq!(
+            zero,
+            ExtendedCardSpecificData {
+                sector_count: 0,
+                revision: 0,
+                device_type: 0,
+                bus_width: 0,
+                high_speed_timing: 0,
+                partition_config: 0,
+                boot_size_multiplier: 0,
+                replay_protected_size_multiplier: 0,
+            }
+        );
+        assert_eq!(
+            zero.bus_width_mode(),
+            ExtendedCardSpecificDataBusWidthMode::OneBit
+        );
+        let ones = ExtendedCardSpecificData::from_register(&[0xffu8; 512]);
+        assert_eq!(ones.sector_count, u64::from(u32::MAX));
+        assert_eq!(
+            (
+                ones.revision,
+                ones.device_type,
+                ones.bus_width,
+                ones.high_speed_timing,
+                ones.partition_config,
+                ones.boot_size_multiplier,
+                ones.replay_protected_size_multiplier,
+            ),
+            (0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)
+        );
+        assert_eq!(
+            ones.bus_width_mode(),
+            ExtendedCardSpecificDataBusWidthMode::Reserved
+        );
     }
 
     #[test]

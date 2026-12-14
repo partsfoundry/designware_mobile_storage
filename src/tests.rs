@@ -809,6 +809,49 @@ fn an_embedded_multimedia_card_is_sized_by_extended_card_specific_data_only_when
     assert_eq!(card.blocks, 99_999);
 }
 
+/// Identification keeps the `EXT_CSD` bytes its `CMD8` read returned for an eMMC, decoded
+/// and raw, so a caller prints them without a second read. The simulator fills no byte but
+/// the sector count, so every other field reads zero and the first 32-byte block and the
+/// last one are zero blocks. An SD card reports no register, decoded or raw.
+#[test]
+fn identify_keeps_the_extended_card_specific_data_it_read_for_a_multimedia_card() {
+    let mut simulator = SimulatedHostController::new(CardKind::MultimediaCard, 4096, 32);
+    simulator.extended_card_specific_data_sectors = Some(99_999);
+    let mut h = HostController::new(simulator, 50_000_000, Some(32))
+        .unwrap()
+        .0;
+    let card = sd::identify(&mut h, sd::BusWidth::Eight).unwrap();
+    let mut expected = [0u8; BLOCK_BYTES];
+    expected[212..216].copy_from_slice(&99_999u32.to_le_bytes());
+    let raw = card.extended_card_specific_data_raw().unwrap();
+    assert_eq!(raw, &expected);
+    assert_eq!(raw[0..32], [0u8; 32]);
+    assert_eq!(raw[480..512], [0u8; 32]);
+    assert_eq!(raw.chunks(32).count(), 16);
+    let decoded = card.extended_card_specific_data().unwrap();
+    assert_eq!(
+        decoded,
+        card::ExtendedCardSpecificData {
+            sector_count: 99_999,
+            revision: 0,
+            device_type: 0,
+            bus_width: 0,
+            high_speed_timing: 0,
+            partition_config: 0,
+            boot_size_multiplier: 0,
+            replay_protected_size_multiplier: 0,
+        }
+    );
+    assert_eq!(
+        decoded.bus_width_mode(),
+        card::ExtendedCardSpecificDataBusWidthMode::OneBit
+    );
+    let mut h = host(CardKind::SdHighCapacity, 8192);
+    let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
+    assert_eq!(card.extended_card_specific_data(), None);
+    assert_eq!(card.extended_card_specific_data_raw(), None);
+}
+
 /// The power-up deadline is a comparison past it, not an equality with it: on a clock that
 /// steps seven microseconds a read the elapsed time never equals the deadline, as a real
 /// clock's need not. A worker with its own deadline turns a spin into a named failure.

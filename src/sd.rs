@@ -38,7 +38,7 @@
 //! ```
 
 use crate::card::{
-    self, CardId, CardSpecificData, INTERFACE_CONDITION_ARGUMENT,
+    self, CardId, CardSpecificData, ExtendedCardSpecificData, INTERFACE_CONDITION_ARGUMENT,
     MULTIMEDIA_CARD_OPERATION_CONDITIONS_ARGUMENT, OPERATION_CONDITIONS_BUSY_DONE,
     OPERATION_CONDITIONS_HIGH_CAPACITY, R1_ERROR_MASK, SD_OPERATION_CONDITIONS_ARGUMENT,
 };
@@ -261,6 +261,10 @@ pub struct Card {
     pub(crate) card_id_raw: [u32; 4],
     /// The raw card-specific data register (CSD).
     pub(crate) card_specific_data_raw: [u32; 4],
+    /// The raw extended card-specific data register (`EXT_CSD`): the 512 bytes a `CMD8` read
+    /// returned during identification of an eMMC. `None` for any other card, because no such
+    /// read ran for it.
+    pub(crate) extended_card_specific_data_raw: Option<[u8; BLOCK_BYTES]>,
     /// The CID, decoded.
     pub(crate) card_id: CardId,
     /// Capacity in 512-byte blocks.
@@ -304,6 +308,31 @@ impl Card {
     #[must_use]
     pub const fn card_specific_data_raw(&self) -> [u32; 4] {
         self.card_specific_data_raw
+    }
+
+    /// The extended card-specific data register (`EXT_CSD`), decoded from the bytes
+    /// identification read. `None` for a card that is not an eMMC, because no such read ran
+    /// for it: the option says so, rather than a zero register a real eMMC could also report.
+    #[doc(alias = "ext_csd")]
+    #[must_use]
+    pub const fn extended_card_specific_data(&self) -> Option<ExtendedCardSpecificData> {
+        match self.extended_card_specific_data_raw {
+            Some(register) => Some(ExtendedCardSpecificData::from_register(&register)),
+            None => None,
+        }
+    }
+
+    /// The raw extended card-specific data register (`EXT_CSD`), byte for byte as
+    /// identification read it, so a caller can print any block of the register without a
+    /// second `CMD8`. `None` for a card that is not an eMMC, as
+    /// [`extended_card_specific_data`](Self::extended_card_specific_data) is.
+    #[doc(alias = "ext_csd")]
+    #[must_use]
+    pub const fn extended_card_specific_data_raw(&self) -> Option<&[u8; BLOCK_BYTES]> {
+        match &self.extended_card_specific_data_raw {
+            Some(register) => Some(register),
+            None => None,
+        }
     }
 
     /// The CID, decoded.
@@ -412,6 +441,7 @@ pub fn identify<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
         operation_conditions,
         card_id_raw,
         card_specific_data_raw,
+        extended_card_specific_data_raw: None,
         card_id: if kind == CardKind::MultimediaCard {
             CardId::multimedia_card(&card_id_raw)
         } else {
@@ -579,7 +609,8 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
     Ok((card_id_raw, relative_card_address, card_specific_data_raw))
 }
 
-/// Steps 5 and 6 for an eMMC: the transfer clock, then `EXT_CSD` for the true sector count.
+/// Steps 5 and 6 for an eMMC: the transfer clock, then `EXT_CSD` for the true sector count,
+/// kept on the card.
 pub(crate) fn configure_multimedia_card<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
     host: &mut HostController<R, D>,
     card: &mut Card,
@@ -605,11 +636,14 @@ pub(crate) fn configure_multimedia_card<R: RegisterWindowAndClock, D: DirectMemo
             source: e,
         })?;
     r1_ok(command::SEND_INTERFACE_CONDITION, r1[0])?;
-    // Above 2 GB the CSD's size is a placeholder; EXT_CSD's count is the truth.
+    // Above 2 GB the CSD size is a placeholder; the EXT_CSD count is the truth.
     let sectors = card::extended_card_specific_data_sectors(&extended_card_specific_data);
     if card.block_addressed && sectors != 0 {
         card.blocks = sectors;
     }
+    // Keep the register this read returned, beside the count taken from it, so the fields
+    // and bytes stay readable without a second CMD8.
+    card.extended_card_specific_data_raw = Some(extended_card_specific_data);
     Ok(())
 }
 
@@ -1056,6 +1090,7 @@ mod tests {
             operation_conditions: 0,
             card_id_raw: [0; 4],
             card_specific_data_raw: [0; 4],
+            extended_card_specific_data_raw: None,
             card_id: CardId::from_sd_register(&[0; 4]),
             blocks,
             block_addressed,
@@ -1067,12 +1102,16 @@ mod tests {
     /// Each getter reads its own field, so no two are crossed and none reads a constant.
     #[test]
     fn a_card_reads_back_each_value_it_holds() {
+        let mut register = [0u8; BLOCK_BYTES];
+        register[212..216].copy_from_slice(&0x0102_0304u32.to_le_bytes());
+        register[183] = 6;
         let card = Card {
             kind: CardKind::MultimediaCard,
             relative_card_address: 0x1234,
             operation_conditions: 0xc0ff_8080,
             card_id_raw: [1, 2, 3, 4],
             card_specific_data_raw: [5, 6, 7, 8],
+            extended_card_specific_data_raw: Some(register),
             card_id: CardId::from_sd_register(&[0, 0, 0, 0x1b00_0000]),
             blocks: 0x0123_4567_89ab,
             block_addressed: true,
@@ -1084,6 +1123,14 @@ mod tests {
         assert_eq!(card.operation_conditions(), 0xc0ff_8080);
         assert_eq!(card.card_id_raw(), [1, 2, 3, 4]);
         assert_eq!(card.card_specific_data_raw(), [5, 6, 7, 8]);
+        assert_eq!(card.extended_card_specific_data_raw(), Some(&register));
+        let extended = card.extended_card_specific_data().unwrap();
+        assert_eq!(extended.sector_count, 0x0102_0304);
+        assert_eq!(extended.bus_width, 6);
+        assert_eq!(
+            extended.bus_width_mode(),
+            card::ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate
+        );
         assert_eq!(card.card_id().manufacturer, 0x1b);
         assert_eq!(card.blocks(), 0x0123_4567_89ab);
         assert!(card.is_block_addressed());
@@ -1096,6 +1143,13 @@ mod tests {
         );
         assert_eq!(card.bus_width(), BusWidth::Four);
         assert_eq!(card.clock_hertz(), 24_000_000);
+        // A card no EXT_CSD read ran for reports none, decoded and raw alike.
+        let without_register = Card {
+            extended_card_specific_data_raw: None,
+            ..card
+        };
+        assert_eq!(without_register.extended_card_specific_data(), None);
+        assert_eq!(without_register.extended_card_specific_data_raw(), None);
     }
 
     /// The widths a card bus has round-trip through their line counts, and no other count is one.

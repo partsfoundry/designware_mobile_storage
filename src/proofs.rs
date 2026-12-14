@@ -739,6 +739,7 @@ fn any_card() -> crate::sd::Card {
         operation_conditions: 0,
         card_id_raw: [0; 4],
         card_specific_data_raw: [0; 4],
+        extended_card_specific_data_raw: None,
         card_id: crate::card::CardId::from_sd_register(&[0; 4]),
         blocks: kani::any(),
         block_addressed: kani::any(),
