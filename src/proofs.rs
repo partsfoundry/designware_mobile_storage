@@ -1,6 +1,6 @@
 use crate::card::{
-    CardSpecificData, OPERATION_CONDITIONS_BUSY_DONE, extended_card_specific_data_sectors,
-    extract_bits,
+    CardSpecificData, ExtendedCardSpecificData, ExtendedCardSpecificDataBusWidthMode,
+    OPERATION_CONDITIONS_BUSY_DONE, extended_card_specific_data_sectors, extract_bits,
 };
 use crate::command::{Command, Data, Response};
 use crate::host_controller::{
@@ -162,6 +162,54 @@ fn an_extended_card_specific_data_sector_count_is_total() {
         );
     }
     assert!(sectors <= u64::from(u32::MAX));
+}
+
+/// Falsification: replayable `falsifications/proofs.an_extended_card_specific_data_decode_is_total.patch`
+/// Decoding a 512-byte `EXT_CSD` register is total: every field comes from its byte offset, the
+/// sector count agrees with the standalone count over the same bytes, and the bus mode follows
+/// bits 3:0 of byte 183, with a reserved mode for any other low nibble.
+///
+#[kani::proof]
+fn an_extended_card_specific_data_decode_is_total() {
+    let register: [u8; 512] = kani::any();
+    let decoded = ExtendedCardSpecificData::from_register(&register);
+    assert!(
+        decoded.sector_count
+            == u64::from(u32::from_le_bytes([
+                register[212],
+                register[213],
+                register[214],
+                register[215]
+            ]))
+    );
+    assert!(decoded.sector_count == extended_card_specific_data_sectors(&register));
+    assert!(decoded.revision == register[192]);
+    assert!(decoded.device_type == register[196]);
+    assert!(decoded.bus_width == register[183]);
+    assert!(decoded.high_speed_timing == register[185]);
+    assert!(decoded.partition_config == register[179]);
+    assert!(decoded.boot_size_multiplier == register[226]);
+    assert!(decoded.replay_protected_size_multiplier == register[168]);
+    match register[183] & 0x0f {
+        0 => assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::OneBit),
+        1 => assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::FourBit),
+        2 => assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::EightBit),
+        5 => {
+            assert!(
+                decoded.bus_width_mode()
+                    == ExtendedCardSpecificDataBusWidthMode::FourBitDoubleDataRate
+            )
+        }
+        6 => {
+            assert!(
+                decoded.bus_width_mode()
+                    == ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate
+            )
+        }
+        _ => {
+            assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::Reserved)
+        }
+    }
 }
 
 /// The controller's input clock the harnesses run at, 50 megahertz.

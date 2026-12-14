@@ -48,6 +48,13 @@ access (DMA) region you supply. The region implements
 is the only `unsafe` a caller writes; every function in the crate is safe to call, and the crate
 itself has no `unsafe` block. The crate reads no device tree.
 
+Identification of an eMMC keeps the `EXT_CSD` register it reads to size the card.
+`Card::extended_card_specific_data` decodes the fields the driver and a transcript name, from the
+sector count to the two size multipliers, and `Card::extended_card_specific_data_raw` returns the
+512 bytes beside it, so a caller prints any part of the register without a second `CMD8`. An SD
+card reports `None` for both. The raw `BUS_WIDTH` byte stays readable on the decoded register, and
+`bus_width_mode` names the mode its low nibble selects, with a reserved mode for any other nibble.
+
 The `simulator` feature lets your own tests run against the simulated controller and card that
 this crate's tests use, the way `embedded-hal-mock` stands in for `embedded-hal`. It is off by
 default and needs `std`, so turn it on for your tests only. It links `std` for the simulator
@@ -93,7 +100,7 @@ gives the reason, and `into_inner` returns the register window or the region unt
 
 ## What is proven
 
-Each property below has a Kani harness in `src/proofs.rs`, twenty-two in all.
+Each property below has a Kani harness in `src/proofs.rs`, twenty-three in all.
 
 - A FIFO step never moves more than the transfer still owes. A write step never moves more than the
   FIFO has room for, whatever `STATUS_REGISTER` says.
@@ -106,6 +113,8 @@ Each property below has a Kani harness in `src/proofs.rs`, twenty-two in all.
   overflow. It sizes nothing for an unknown structure or a block length under 512 bytes.
 - The `EXT_CSD` sector count comes from bytes 212 to 215 of any buffer. A buffer too short for it
   gives zero.
+- Decoding a 512-byte `EXT_CSD` register reads every field the crate exposes from its byte offset.
+  Its bus mode follows the low nibble of byte 183, with a reserved mode for any other nibble.
 
 The harnesses below assume nothing of the controller. Every register read and every descriptor word
 in DMA memory is whatever the solver picks. The solver also picks the clock's readings, and the
@@ -203,7 +212,7 @@ The proofs need Kani, which `rustup` does not install. Run `cargo install --lock
 --version 0.68.0`, then `cargo kani setup`. The setup step downloads a model checker, so it needs
 network access. CI uses version 0.68.0, and another version may verify differently.
 
-Then `cargo kani`, from the crate's directory, runs all twenty-two harnesses one at a time. That
+Then `cargo kani`, from the crate's directory, runs all twenty-three harnesses one at a time. That
 took 29 minutes on an `x86_64` Linux machine with 80 threads. The slowest harness took about 240
 seconds and the next two about 210 each. The heaviest peaks near 3.5 gigabytes of resident memory
 (6 gigabytes counting the file cache of the whole run). CI runs
@@ -227,7 +236,7 @@ A passing run prints several things that look alarming. All of them are expected
 - Source paths under `/home/runner/.rustup`, a directory that does not exist on your machine. They
   come from the toolchain Kani ships.
 
-Trust the last line of the run: `Complete - 22 successfully verified harnesses, 0 failures, 22 total.`
+Trust the last line of the run: `Complete - 23 successfully verified harnesses, 0 failures, 23 total.`
 
 ### Running one falsification patch
 
