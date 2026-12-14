@@ -1,0 +1,25 @@
+Falsifies `designware_mobile_storage::proofs::an_extended_card_specific_data_decode_is_total`.
+
+The defect: the two double data rate labels are swapped, so a bus width byte of 5 reads as
+8-bit double data rate and a byte of 6 reads as 4-bit double data rate, the reverse of the
+JEDEC table.
+
+Expected to fail: the harness assertions for low nibbles 5 and 6 of byte 183,
+`decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::FourBitDoubleDataRate` and
+`decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate`.
+
+diff --git a/src/card.rs b/src/card.rs
+index e069933..83c550e 100644
+--- a/src/card.rs
++++ b/src/card.rs
+@@ -284,8 +284,8 @@ impl ExtendedCardSpecificDataBusWidthMode {
+             0 => ExtendedCardSpecificDataBusWidthMode::OneBit,
+             1 => ExtendedCardSpecificDataBusWidthMode::FourBit,
+             2 => ExtendedCardSpecificDataBusWidthMode::EightBit,
+-            5 => ExtendedCardSpecificDataBusWidthMode::FourBitDoubleDataRate,
+-            6 => ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate,
++            5 => ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate,
++            6 => ExtendedCardSpecificDataBusWidthMode::FourBitDoubleDataRate,
+             _ => ExtendedCardSpecificDataBusWidthMode::Reserved,
+         }
+     }

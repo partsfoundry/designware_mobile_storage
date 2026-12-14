@@ -6,9 +6,10 @@ reporting busy is asked again and again for a thousand seconds rather than one.
 Expected to fail: the assertion in `BusyForeverCard::write` that power-up sends at most one more
 `ACMD41` or `CMD1` once the clock has passed the deadline.
 diff --git a/src/sd.rs b/src/sd.rs
+index ed079fa..945dca8 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -702,7 +702,7 @@
+@@ -736,7 +736,7 @@ fn sd_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
              return Ok(operation_conditions);
          }
          if host.registers_mut().now_microseconds().wrapping_sub(start)

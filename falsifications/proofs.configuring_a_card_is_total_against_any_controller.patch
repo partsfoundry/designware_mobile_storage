@@ -5,9 +5,10 @@ a card of zero blocks only by its later check, and a caller of the step alone ge
 
 Expected to fail: `assert!(card.blocks > 0)`.
 diff --git a/src/sd.rs b/src/sd.rs
+index ed079fa..725d01d 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -622,11 +622,6 @@
+@@ -656,11 +656,6 @@ pub(crate) fn configure_sd<R: RegisterWindowAndClock, D: DirectMemoryAccessRegio
      maximum_bus_width: BusWidth,
  ) -> Result<(), InitializationError> {
      let card_specific_data = CardSpecificData::from_sd_register(card_specific_data_raw);
