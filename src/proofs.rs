@@ -198,16 +198,16 @@ fn an_extended_card_specific_data_decode_is_total() {
             assert!(
                 decoded.bus_width_mode()
                     == ExtendedCardSpecificDataBusWidthMode::FourBitDoubleDataRate
-            )
+            );
         }
         6 => {
             assert!(
                 decoded.bus_width_mode()
                     == ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate
-            )
+            );
         }
         _ => {
-            assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::Reserved)
+            assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::Reserved);
         }
     }
 }
