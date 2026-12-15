@@ -100,94 +100,17 @@ gives the reason, and `into_inner` returns the register window or the region unt
 
 ## What is proven
 
-Each property below has a Kani harness in `src/proofs.rs`, twenty-three in all.
+Each property below has a Kani harness in `src/proofs.rs`, twenty-three in all. The harnesses assume
+nothing of the controller: every register read, every descriptor word and every clock reading is
+whatever the solver picks. They prove that no path panics, overflows or indexes out of bounds, and
+that each wait ends.
 
-- A FIFO step never moves more than the transfer still owes. A write step never moves more than the
-  FIFO has room for, whatever `STATUS_REGISTER` says.
-- A block range the driver admits lies inside the card. It also lies inside what the command's
-  32-bit argument can name.
-- An IDMAC descriptor chain describes exactly the transfer's bytes. It keeps each buffer inside the
-  region's data pages and links only to descriptors in its own chain page.
-- A field read from a 128-bit register never exceeds its width.
-- Decoding any card-specific data (CSD) register, as SD or as eMMC, sizes the card without
-  overflow. It sizes nothing for an unknown structure or a block length under 512 bytes.
-- The `EXT_CSD` sector count comes from bytes 212 to 215 of any buffer. A buffer too short for it
-  gives zero.
-- Decoding a 512-byte `EXT_CSD` register reads every field the crate exposes from its byte offset.
-  Its bus mode follows the low nibble of byte 183, with a reserved mode for any other nibble.
-
-The harnesses below assume nothing of the controller. Every register read and every descriptor word
-in DMA memory is whatever the solver picks. The solver also picks the clock's readings, and the
-harnesses assume only that time passes. From some reading on, each reading is more than the
-deadline past every earlier one. Before that reading the clock may wrap past 2^64, stand still or
-jump either way.
-
-They prove that no path panics, overflows or indexes out of bounds, and that each wait ends. They do
-not prove that the driver does the right thing with a faithful controller. The host tests against
-the simulated controller cover that. Only a board shows it for silicon.
-
-- A wait ends at the first clock reading past its deadline and reads the clock no more.
-- The IDMAC wait ends once the clock has passed its deadline, however the controller rewrites the
-  descriptors. The deadline restarts only when one more descriptor has closed, so at most once per
-  descriptor in the chain (bounded here at two).
-- The card clock divider is total for any base and target: no zero divisor, no overflow, no panic.
-  It bypasses the divider exactly when the base is at or below the target.
-- A command word carries the start bit and the command's own index. It never carries the
-  clock-update-only bit. It has a data phase exactly when the command has one, and the write bit
-  only on a write.
-- Sending a command with no data phase ends and never panics, whatever the controller answers. Every
-  error names this command, and a bad response carries the status bit that made it bad. A short
-  response leaves words 1 to 3 zero.
-- A reset and a card clock change end and never panic. From a 50 megahertz base the card then runs
-  at or below any target asked for. When the target is below the divider's range, it runs at the
-  slowest rate the divider has.
-- A FIFO data phase stays inside its buffer and ends, whatever fill and status the controller
-  reports. The proof covers data phases of one or two blocks of 4 or 8 bytes through a FIFO one or
-  two words deep. The loop's arithmetic does not depend on the length, and the FIFO step proof above
-  holds for any length.
-- A two-block data phase through the FIFO that fails ends with `CMD12` sent, unless the controller
-  reported its own automatic stop. A card left sending or receiving answers nothing else.
-- Reading one block through the IDMAC never sends a write command. The driver touches the DMA region
-  only inside it.
-- Writing one block through the IDMAC sends at most one write command, of 512 bytes, addressed to
-  the block asked for. It sends that command only when the card has that block.
-- The steps of identification end, never panic and never send a write command. They are reset,
-  `CMD0`, `CMD8`, power-up and addressing on the polled host, then configuration (an eMMC's
-  `EXT_CSD` read through the IDMAC). A configured SD card has a capacity and runs no faster than 25
-  megahertz. `identify` itself only builds a `Card` from these steps' results. As one harness it ran
-  past five minutes.
-
-The harnesses of whole sequences use a clock that passes every deadline at each reading. They bound
-their loops by what the controller reports rather than by time. The two wait harnesses above cover a
-clock that takes longer, and every wait in the driver is one of those two loops.
-
-The bring-up harnesses below judge `identify` against the card state machine of the SD
-specification and the eMMC standard: idle, ready, identification, standby, transfer. The card starts
-in any state, with any address and bus width. The controller starts with any bus width and clock, as
-an earlier bring-up that failed anywhere might leave them.
-
-For each command the solver picks whether the card answered, stayed silent or had its answer
-garbled, and it picks the response words. The controller reports that choice and otherwise carries
-out each command at once. A controller that fails some other way reaches the driver as the same
-error from the same call, and the harnesses above cover it. The harnesses assume one thing of a
-card: an SD card publishes a relative address other than zero.
-
-- Every command `identify` sends is legal in the state the card is in. No step runs before the one
-  it needs, and an application command always follows `CMD55`. `CMD9` and `CMD7` go to the card's
-  own address, and no command writes.
-- A card comes back from `identify` only after it went from `CMD0` through every state to transfer.
-  The `Card` names the address, the operation conditions register (OCR) and the kind of the card.
-  An SD card has its 512-byte block length and the bus width the slot allows. An eMMC has had its
-  `EXT_CSD` read on a 1-bit bus, and the controller runs the transfer clock.
-- Whatever a failed bring-up left, the next one resets the controller and powers the slot. It drops
-  the bus to 1 bit at the identification clock and sends `CMD0` before anything else. A card it
-  hands back runs one bus width on the card, the controller and the `Card`.
-- Against a card that reports busy to every `ACMD41` or `CMD1`, power-up ends with
-  `InitializationError::PowerUp` and the last OCR. It sends at most one more power-up command once
-  the clock has passed its one-second deadline. The clock runs forward at any pace, from any start
-  below 2^62.
-
-Install Kani and run them as "Building and testing" below describes.
+[What the harnesses prove](docs/what-is-proven.md) lists every property: the card-specific data
+(CSD) sizing, the `EXT_CSD` decode at its byte offsets, and the bring-up harnesses. Those judge
+`identify` from reset through the operation conditions register (OCR) to the transfer state. The
+document also says what the proofs leave to the host tests and to a board.
+[Running the proofs](docs/running-the-proofs.md) installs Kani, times a full run, and applies one
+falsification patch.
 
 ## Building and testing
 
@@ -208,87 +131,20 @@ documentation tests. Run
 
 ### Running the proofs
 
-The proofs need Kani, which `rustup` does not install. Run `cargo install --locked kani-verifier
---version 0.68.0`, then `cargo kani setup`. The setup step downloads a model checker, so it needs
-network access. CI uses version 0.68.0, and another version may verify differently.
-
-Then `cargo kani`, from the crate's directory, runs all twenty-three harnesses one at a time. That
-took 29 minutes on an `x86_64` Linux machine with 80 threads. The slowest harness took about 240
-seconds and the next two about 210 each. The heaviest peaks near 3.5 gigabytes of resident memory
-(6 gigabytes counting the file cache of the whole run). CI runs
-two at a time with `cargo kani --jobs 2 --output-format=terse`; Kani verifies in parallel only
-with terse output, and two heavy harnesses fit a 16 gigabyte machine. To run one harness, give its
-full path and `--exact`. Most take seconds:
-
-```sh
-cargo kani --harness proofs::the_clock_divider_is_total --exact
-```
-
-A passing run prints several things that look alarming. All of them are expected:
-
-- `warning: use of an unstable feature`, which Kani sets for itself.
-- `warning: Found the following unsupported constructs: caller_location (1), foreign function (1)`,
-  followed by "Verification will fail if one or more of these constructs is reachable". A harness
-  that ends in `VERIFICATION:- SUCCESSFUL` never reached them.
-- Many `aborting path on assume(false)` lines. They mark paths that a harness's assumptions rule
-  out.
-- A check described as unreachable code. It reports code that cannot run, and it is no failure.
-- Source paths under `/home/runner/.rustup`, a directory that does not exist on your machine. They
-  come from the toolchain Kani ships.
-
-Trust the last line of the run: `Complete - 23 successfully verified harnesses, 0 failures, 23 total.`
-
-### Running one falsification patch
-
-```sh
-patch -p1 --no-backup-if-mismatch < falsifications/proofs.the_clock_divider_is_total.patch
-cargo kani --harness proofs::the_clock_divider_is_total --exact   # ends VERIFICATION:- FAILED
-git checkout -- src
-```
-
-The harness name is the part of the patch's file name after `proofs.`. The run ends with
-`Complete - 0 successfully verified harnesses, 1 failures, 1 total.`, and the failed check names
-the assertion that the patch breaks, here `(divider == 0) == (base <= target)`.
-`git checkout -- src` reverts the patch.
+The proofs need Kani, which `rustup` does not install.
+[Running the proofs](docs/running-the-proofs.md) gives the install commands, the timings and the
+output of a full run, and how to run one harness or one falsification patch.
 
 ## Implementing the traits
 
-`host_controller::RegisterWindowAndClock` is the register window and a clock, and each trait's
-documentation states its contract in a `# Contract` section. In short:
+`host_controller::RegisterWindowAndClock` is the register window and a clock, and
+`internal_direct_memory_access::DirectMemoryAccessRegion` is the memory the IDMAC reads and writes.
+Each trait's documentation states its contract in a `# Contract` section. In short, the driver needs
+accesses that nothing merges, splits or reorders, a clock that keeps advancing, and a page-aligned
+region below 4 GiB that nothing else reaches.
 
-- Each `read` or `write` is one 32-bit access at the window's base plus the offset, made when the
-  call is made. Nothing may merge, split, repeat, drop or reorder it against another access to the
-  window: a read of the data FIFO's offset takes a word out of the FIFO, and several writes start
-  the controller. Use volatile accesses to a device mapping. Every offset the driver passes is a
-  multiple of 4 below `registers::USED_REGISTER_WINDOW_BYTES`.
-- `now_microseconds` counts microseconds from any fixed point and may wrap. It must keep
-  advancing, because every wait in the driver ends only when the clock passes its deadline.
-
-`internal_direct_memory_access::DirectMemoryAccessRegion` is the memory the IDMAC reads and writes,
-used only after `HostController::with_internal_direct_memory_access`. The region starts on a page
-(`internal_direct_memory_access::PAGE_BYTES`). It holds one page of descriptors, then 1 to
-`MAXIMUM_DESCRIPTORS` data pages, all below 4 GiB as the controller addresses them. The driver
-calls `barrier` twice in each transfer. The first call comes after it writes the descriptors and
-the data, before the register writes that start the controller. The second comes after the
-controller has finished, before the driver reads the data back. While the transfer runs, the
-driver polls each descriptor's own bit with `read_u32`, with no barrier in between.
-
-- Where the DMA is coherent with the processor's caches, the accessors are plain loads and stores
-  to the region. `barrier` is a fence that orders memory accesses against device accesses, such
-  as `fence iorw, iorw` on RISC-V or `dsb sy` on Arm.
-- Where it is not coherent, map the region uncached and keep `barrier` that fence. A cached
-  mapping works only if `barrier` writes the region's dirty cache lines back to memory and
-  invalidates them, and `read_u32` and `read_bytes` invalidate the lines they read first. The
-  driver does no cache maintenance of its own.
-
-The trait is `unsafe` to implement, because the controller reads and writes the region's memory
-with nothing in Rust checking. The implementation makes four promises, for as long as the value
-lives. The bus address it reports is where the controller sees the region's first byte. The
-memory is valid for the region's length. Nothing else reaches the memory: no other mapping, no
-other owner, no other device. And it stays mapped. The driver takes the region by value and keeps
-it for the controller's life, and every transfer stops the IDMAC before it returns. If a stop
-does not clear, the driver leaks the region when you drop the controller or take its window
-back, and never releases it under a controller that may still write it.
+[The two traits](docs/implementing-the-traits.md) holds both contracts whole, with the four promises
+an `unsafe impl` makes and what cache coherence asks of a caller.
 
 ## Hardware evidence
 

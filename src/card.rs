@@ -250,7 +250,7 @@ pub(crate) fn extended_card_specific_data_sectors(extended_card_specific_data: &
     }
 }
 
-/// **The bus mode `BUS_WIDTH` selects**, JEDEC JESD84-B51 Table 145 read over bits 3:0 of byte
+/// **The bus mode `BUS_WIDTH` selects**, `JEDEC JESD84-B51` Table 145 read over bits 3:0 of byte
 /// 183: 0 is 1-bit, 1 is 4-bit, 2 is 8-bit, 5 is 4-bit double data rate and 6 is 8-bit double
 /// data rate. Bit 7 is the enhanced strobe flag and bits 6:4 are reserved, so neither changes
 /// the mode. Any other low nibble is reserved and reads as [`Reserved`](Self::Reserved); the raw
@@ -292,7 +292,7 @@ impl ExtendedCardSpecificDataBusWidthMode {
 }
 
 /// **The extended card-specific data register (`EXT_CSD`), decoded** to the fields a transcript
-/// names beside the one the driver uses: JEDEC JESD84-B51 byte offsets, as the bench that
+/// names beside the one the driver uses: `JEDEC JESD84-B51` byte offsets, as the bench that
 /// asked for this register prints them.
 ///
 /// A later release may decode more of the register, so the struct is not built outside this
@@ -446,7 +446,7 @@ mod tests {
         assert_eq!(extended_card_specific_data_sectors(&e[..100]), 0);
     }
 
-    /// Every field comes from its JEDEC byte offset, the sector count little-endian over all
+    /// Every field comes from its own byte offset, the sector count little-endian over all
     /// four bytes and each multiplier over its own byte, so a field read one byte early or
     /// late, or a count truncated to three bytes, reads a value this table does not hold.
     #[test]
