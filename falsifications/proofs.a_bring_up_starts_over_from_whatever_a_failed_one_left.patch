@@ -5,9 +5,10 @@ left in it (a FIFO mid-transfer, the IDMAC armed, raw status still set) carries 
 
 Expected to fail: `assert!(first.controller_was_reset && first.powered && first.clock_enabled)`.
 diff --git a/src/sd.rs b/src/sd.rs
+index ed079fa..c3aff57 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -451,7 +451,6 @@
+@@ -481,7 +481,6 @@ pub(crate) fn go_idle_and_check_interface<
  >(
      host: &mut HostController<R, D>,
  ) -> Result<bool, InitializationError> {

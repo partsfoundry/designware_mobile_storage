@@ -6,9 +6,10 @@ wraps past 2^64 during the second of power-up panics the driver.
 Expected to fail: the subtraction overflow check in `sd_power_up`, which is the property the
 harness states (the bring-up panics nowhere).
 diff --git a/src/sd.rs b/src/sd.rs
+index ed079fa..773398e 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -701,7 +701,7 @@
+@@ -735,7 +735,7 @@ fn sd_power_up<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion>(
          if operation_conditions & OPERATION_CONDITIONS_BUSY_DONE != 0 {
              return Ok(operation_conditions);
          }

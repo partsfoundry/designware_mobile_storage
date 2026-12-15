@@ -7,9 +7,10 @@ Expected to fail: the assertion that a write command goes out only when `can_add
 admits the block.
 
 diff --git a/src/sd.rs b/src/sd.rs
+index ed079fa..ac8de6f 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -921,7 +921,7 @@
+@@ -955,7 +955,7 @@ fn check(
      if blocks > u64::from(MAXIMUM_BLOCKS_PER_COMMAND) {
          return Err(BlockTransferError::TooManyBlocks { blocks: count });
      }

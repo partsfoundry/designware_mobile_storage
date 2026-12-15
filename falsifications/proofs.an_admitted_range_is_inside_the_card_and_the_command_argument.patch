@@ -8,9 +8,10 @@ Expected to fail: `assert!((last + 1) * 512 <= 1 << 32)`, on a byte-addressed ca
 blocks and a logical block address at or past 8 Mi.
 
 diff --git a/src/sd.rs b/src/sd.rs
+index ed079fa..88b5a12 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -881,11 +881,8 @@
+@@ -915,11 +915,8 @@ const fn is_inside_command_argument(
  ) -> bool {
      // A sum past `u64::MAX` is past either limit, so saturating keeps the answer.
      let end = logical_block_address.saturating_add(count);

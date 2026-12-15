@@ -3,6 +3,17 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- Identification of an eMMC now keeps the 512 `EXT_CSD` bytes its `CMD8` read returned, instead of
+  keeping only the sector count. `sd::Card::extended_card_specific_data` decodes the sector count,
+  revision, device type, raw bus width byte, high speed timing, partition configuration and both
+  size multipliers as `card::ExtendedCardSpecificData`, and `extended_card_specific_data_raw`
+  returns the bytes. A card that is not an eMMC reports `None` for both.
+  `ExtendedCardSpecificData::bus_width_mode` names the mode the low nibble of the bus width byte
+  selects as `card::ExtendedCardSpecificDataBusWidthMode`, with a `Reserved` mode for any other
+  nibble; the raw byte stays readable beside it. No transaction is added.
+
 ## 0.1.0-pre.8
 
 - Breaking: names ruled 2026-12-09. A number of bytes puts a quantity word before `_bytes`.
