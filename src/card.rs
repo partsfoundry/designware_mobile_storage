@@ -317,7 +317,7 @@ pub struct ExtendedCardSpecificData {
     /// `HS_TIMING`, byte 185.
     pub high_speed_timing: u8,
     /// `PARTITION_CONFIG`, byte 179: which partition boots and which one access reaches.
-    pub partition_config: u8,
+    pub partition_configuration: u8,
     /// `BOOT_SIZE_MULT`, byte 226: each boot partition is this many units of 128 KiB.
     pub boot_size_multiplier: u8,
     /// `RPMB_SIZE_MULT`, byte 168: the replay protected partition in units of 128 KiB.
@@ -340,7 +340,7 @@ impl ExtendedCardSpecificData {
             device_type: register[196],
             bus_width: register[183],
             high_speed_timing: register[185],
-            partition_config: register[179],
+            partition_configuration: register[179],
             boot_size_multiplier: register[226],
             replay_protected_size_multiplier: register[168],
         }
@@ -469,7 +469,7 @@ mod tests {
                 device_type: 0x22,
                 bus_width: 0x06,
                 high_speed_timing: 0x33,
-                partition_config: 0x44,
+                partition_configuration: 0x44,
                 boot_size_multiplier: 0x55,
                 replay_protected_size_multiplier: 0x66,
             }
@@ -535,7 +535,7 @@ mod tests {
                 device_type: 0,
                 bus_width: 0,
                 high_speed_timing: 0,
-                partition_config: 0,
+                partition_configuration: 0,
                 boot_size_multiplier: 0,
                 replay_protected_size_multiplier: 0,
             }
@@ -552,7 +552,7 @@ mod tests {
                 ones.device_type,
                 ones.bus_width,
                 ones.high_speed_timing,
-                ones.partition_config,
+                ones.partition_configuration,
                 ones.boot_size_multiplier,
                 ones.replay_protected_size_multiplier,
             ),

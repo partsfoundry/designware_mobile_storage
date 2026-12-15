@@ -837,7 +837,7 @@ fn identify_keeps_the_extended_card_specific_data_it_read_for_a_multimedia_card(
             device_type: 0,
             bus_width: 0,
             high_speed_timing: 0,
-            partition_config: 0,
+            partition_configuration: 0,
             boot_size_multiplier: 0,
             replay_protected_size_multiplier: 0,
         }

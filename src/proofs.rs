@@ -187,7 +187,7 @@ fn an_extended_card_specific_data_decode_is_total() {
     assert!(decoded.device_type == register[196]);
     assert!(decoded.bus_width == register[183]);
     assert!(decoded.high_speed_timing == register[185]);
-    assert!(decoded.partition_config == register[179]);
+    assert!(decoded.partition_configuration == register[179]);
     assert!(decoded.boot_size_multiplier == register[226]);
     assert!(decoded.replay_protected_size_multiplier == register[168]);
     match register[183] & 0x0f {
