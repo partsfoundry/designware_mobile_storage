@@ -8,7 +8,7 @@ diff --git a/src/sd.rs b/src/sd.rs
 index ed079fa..e6a9baf 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -678,17 +678,6 @@ pub(crate) fn configure_sd<R: RegisterWindowAndClock, D: DirectMemoryAccessRegio
+@@ -678,17 +678,6 @@ pub(crate) fn configure_sd
          host.set_bus_width(4);
          card.bus_width = BusWidth::Four;
      }

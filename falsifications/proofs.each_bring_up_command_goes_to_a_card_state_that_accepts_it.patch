@@ -9,7 +9,7 @@ diff --git a/src/sd.rs b/src/sd.rs
 index ed079fa..88e190e 100644
 --- a/src/sd.rs
 +++ b/src/sd.rs
-@@ -591,7 +591,7 @@ pub(crate) fn address_and_select<R: RegisterWindowAndClock, D: DirectMemoryAcces
+@@ -591,7 +591,7 @@ pub(crate) fn address_and_select
      let r1 = host
          .send_command(&Command::new(
              command::SELECT_CARD,
