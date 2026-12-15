@@ -318,9 +318,13 @@ pub struct ExtendedCardSpecificData {
     pub high_speed_timing: u8,
     /// `PARTITION_CONFIG`, byte 179: which partition boots and which one access reaches.
     pub partition_configuration: u8,
-    /// `BOOT_SIZE_MULT`, byte 226: each boot partition is this many units of 128 KiB.
+    /// `BOOT_SIZE_MULT` (`boot_size_multiplier`, `JEDEC JESD84-B51`), byte 226: each boot
+    /// partition is this many units of 128 KiB.
+    #[doc(alias = "boot size multiplier")]
     pub boot_size_multiplier: u8,
-    /// `RPMB_SIZE_MULT`, byte 168: the replay protected partition in units of 128 KiB.
+    /// `RPMB_SIZE_MULT` (`replay_protected_size_multiplier`, `JEDEC JESD84-B51`), byte 168: the
+    /// replay protected partition in units of 128 KiB.
+    #[doc(alias = "replay protected size multiplier")]
     pub replay_protected_size_multiplier: u8,
 }
 
