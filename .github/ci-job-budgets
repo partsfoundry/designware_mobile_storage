@@ -1,3 +1,0 @@
-# Job budgets in minutes, one raise per line with its reason; a raise without a reason is refused.
-# The budget helper carries the measured default for every job it names, and a line at or below that
-# default is refused as well, so a repository holds only the raises it has measured a need for.
