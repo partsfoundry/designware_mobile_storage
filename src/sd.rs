@@ -1125,8 +1125,8 @@ mod tests {
         assert_eq!(card.card_specific_data_raw(), [5, 6, 7, 8]);
         assert_eq!(card.extended_card_specific_data_raw(), Some(&register));
         let extended = card.extended_card_specific_data().unwrap();
-        assert_eq!(extended.sector_count, 0x0102_0304);
-        assert_eq!(extended.bus_width, 6);
+        assert_eq!(extended.sector_count(), 0x0102_0304);
+        assert_eq!(extended.bus_width(), 6);
         assert_eq!(
             extended.bus_width_mode(),
             card::ExtendedCardSpecificDataBusWidthMode::EightBitDoubleDataRate
