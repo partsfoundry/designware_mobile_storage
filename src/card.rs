@@ -317,8 +317,8 @@ pub struct ExtendedCardSpecificData {
     /// `HS_TIMING`, byte 185.
     pub high_speed_timing: u8,
     /// `PARTITION_CONFIG` (`JEDEC JESD84-B51`, byte 179): which partition boots and which one
-    /// access reaches. The register's own spelling is the doc alias; the field's name,
-    /// `partition_configuration`, is provisional.
+    /// access reaches. The register's own spelling is the doc alias; the names round ratified
+    /// `partition_configuration` (2026-12-15, UTC).
     #[doc(alias = "PARTITION_CONFIG")]
     pub partition_configuration: u8,
     /// `BOOT_SIZE_MULT` (`boot_size_multiplier`, `JEDEC JESD84-B51`), byte 226: each boot
