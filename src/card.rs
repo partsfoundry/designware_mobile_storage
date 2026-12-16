@@ -296,42 +296,95 @@ impl ExtendedCardSpecificDataBusWidthMode {
 /// asked for this register prints them.
 ///
 /// A later release may decode more of the register, so the struct is not built outside this
-/// crate; its fields stay readable. The enum [`BusWidth`](crate::sd::BusWidth) names a bus in
-/// lines, which is not a mode: `BUS_WIDTH` also names the double data rate modes, so its parsed
-/// form is the separate [`ExtendedCardSpecificDataBusWidthMode`].
+/// crate, and a decoded value is read through one accessor each. The enum
+/// [`BusWidth`](crate::sd::BusWidth) names a bus in lines, which is not a mode: `BUS_WIDTH` also
+/// names the double data rate modes, so its parsed form is the separate
+/// [`ExtendedCardSpecificDataBusWidthMode`].
 #[doc(alias = "ext_csd")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ExtendedCardSpecificData {
     /// `SEC_COUNT`, bytes 212 to 215, little-endian: the capacity in 512-byte sectors, held in a
     /// `u64` as [`Card::blocks`](crate::sd::Card::blocks) is.
-    pub sector_count: u64,
+    sector_count: u64,
     /// `EXT_CSD_REV`, byte 192.
-    pub revision: u8,
+    revision: u8,
     /// `DEVICE_TYPE`, byte 196: the bus speed modes the device supports.
-    pub device_type: u8,
+    device_type: u8,
     /// `BUS_WIDTH`, byte 183, raw: bits 3:0 select the mode
     /// [`bus_width_mode`](Self::bus_width_mode) names, bit 7 is the enhanced strobe flag and
     /// bits 6:4 are reserved.
-    pub bus_width: u8,
+    bus_width: u8,
     /// `HS_TIMING`, byte 185.
-    pub high_speed_timing: u8,
+    high_speed_timing: u8,
     /// `PARTITION_CONFIG` (`JEDEC JESD84-B51`, byte 179): which partition boots and which one
     /// access reaches. The register's own spelling is the doc alias; the names round ratified
     /// `partition_configuration` (2026-12-15, UTC).
-    #[doc(alias = "PARTITION_CONFIG")]
-    pub partition_configuration: u8,
+    partition_configuration: u8,
     /// `BOOT_SIZE_MULT` (`boot_size_multiplier`, `JEDEC JESD84-B51`), byte 226: each boot
     /// partition is this many units of 128 KiB.
     #[doc(alias = "boot size multiplier")]
-    pub boot_size_multiplier: u8,
+    boot_size_multiplier: u8,
     /// `RPMB_SIZE_MULT` (`replay_protected_size_multiplier`, `JEDEC JESD84-B51`), byte 168: the
     /// replay protected partition in units of 128 KiB.
     #[doc(alias = "replay protected size multiplier")]
-    pub replay_protected_size_multiplier: u8,
+    replay_protected_size_multiplier: u8,
 }
 
 impl ExtendedCardSpecificData {
+    /// **`SEC_COUNT`, bytes 212 to 215**: the capacity in 512-byte sectors.
+    #[must_use]
+    pub const fn sector_count(&self) -> u64 {
+        self.sector_count
+    }
+
+    /// **`EXT_CSD_REV`, byte 192**: the revision of the extended card-specific data register.
+    #[must_use]
+    pub const fn revision(&self) -> u8 {
+        self.revision
+    }
+
+    /// **`DEVICE_TYPE`, byte 196**: the bus speed modes the device supports.
+    #[must_use]
+    pub const fn device_type(&self) -> u8 {
+        self.device_type
+    }
+
+    /// **`BUS_WIDTH`, byte 183, raw**: bits 3:0 select the mode
+    /// [`bus_width_mode`](Self::bus_width_mode) names, bit 7 is the enhanced strobe flag and
+    /// bits 6:4 are reserved.
+    #[must_use]
+    pub const fn bus_width(&self) -> u8 {
+        self.bus_width
+    }
+
+    /// **`HS_TIMING`, byte 185**.
+    #[must_use]
+    pub const fn high_speed_timing(&self) -> u8 {
+        self.high_speed_timing
+    }
+
+    /// **`PARTITION_CONFIG`, byte 179**: which partition boots and which one access reaches.
+    #[doc(alias = "PARTITION_CONFIG")]
+    #[must_use]
+    pub const fn partition_configuration(&self) -> u8 {
+        self.partition_configuration
+    }
+
+    /// **`BOOT_SIZE_MULT`, byte 226**: each boot partition is this many units of 128 KiB.
+    #[doc(alias = "boot size multiplier")]
+    #[must_use]
+    pub const fn boot_size_multiplier(&self) -> u8 {
+        self.boot_size_multiplier
+    }
+
+    /// **`RPMB_SIZE_MULT`, byte 168**: the replay protected partition in units of 128 KiB.
+    #[doc(alias = "replay protected size multiplier")]
+    #[must_use]
+    pub const fn replay_protected_size_multiplier(&self) -> u8 {
+        self.replay_protected_size_multiplier
+    }
+
     /// **Decode the register from its 512 bytes.** Every field is a byte at a fixed offset, or
     /// the four `SEC_COUNT` bytes, so no offset here can run past the array.
     #[must_use]
@@ -469,17 +522,17 @@ mod tests {
         register[168] = 0x66;
         let decoded = ExtendedCardSpecificData::from_register(&register);
         assert_eq!(
-            decoded,
-            ExtendedCardSpecificData {
-                sector_count: 0x89ab_cdef,
-                revision: 0x11,
-                device_type: 0x22,
-                bus_width: 0x06,
-                high_speed_timing: 0x33,
-                partition_configuration: 0x44,
-                boot_size_multiplier: 0x55,
-                replay_protected_size_multiplier: 0x66,
-            }
+            (
+                decoded.sector_count(),
+                decoded.revision(),
+                decoded.device_type(),
+                decoded.bus_width(),
+                decoded.high_speed_timing(),
+                decoded.partition_configuration(),
+                decoded.boot_size_multiplier(),
+                decoded.replay_protected_size_multiplier(),
+            ),
+            (0x89ab_cdef, 0x11, 0x22, 0x06, 0x33, 0x44, 0x55, 0x66)
         );
         assert_eq!(
             decoded.bus_width_mode(),
@@ -535,33 +588,33 @@ mod tests {
     fn extreme_extended_card_specific_data_registers_decode_to_extreme_fields() {
         let zero = ExtendedCardSpecificData::from_register(&[0u8; 512]);
         assert_eq!(
-            zero,
-            ExtendedCardSpecificData {
-                sector_count: 0,
-                revision: 0,
-                device_type: 0,
-                bus_width: 0,
-                high_speed_timing: 0,
-                partition_configuration: 0,
-                boot_size_multiplier: 0,
-                replay_protected_size_multiplier: 0,
-            }
+            (
+                zero.sector_count(),
+                zero.revision(),
+                zero.device_type(),
+                zero.bus_width(),
+                zero.high_speed_timing(),
+                zero.partition_configuration(),
+                zero.boot_size_multiplier(),
+                zero.replay_protected_size_multiplier(),
+            ),
+            (0, 0, 0, 0, 0, 0, 0, 0)
         );
         assert_eq!(
             zero.bus_width_mode(),
             ExtendedCardSpecificDataBusWidthMode::OneBit
         );
         let ones = ExtendedCardSpecificData::from_register(&[0xffu8; 512]);
-        assert_eq!(ones.sector_count, u64::from(u32::MAX));
+        assert_eq!(ones.sector_count(), u64::from(u32::MAX));
         assert_eq!(
             (
-                ones.revision,
-                ones.device_type,
-                ones.bus_width,
-                ones.high_speed_timing,
-                ones.partition_configuration,
-                ones.boot_size_multiplier,
-                ones.replay_protected_size_multiplier,
+                ones.revision(),
+                ones.device_type(),
+                ones.bus_width(),
+                ones.high_speed_timing(),
+                ones.partition_configuration(),
+                ones.boot_size_multiplier(),
+                ones.replay_protected_size_multiplier(),
             ),
             (0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)
         );

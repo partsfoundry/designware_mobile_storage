@@ -174,7 +174,7 @@ fn an_extended_card_specific_data_decode_is_total() {
     let register: [u8; 512] = kani::any();
     let decoded = ExtendedCardSpecificData::from_register(&register);
     assert!(
-        decoded.sector_count
+        decoded.sector_count()
             == u64::from(u32::from_le_bytes([
                 register[212],
                 register[213],
@@ -182,14 +182,14 @@ fn an_extended_card_specific_data_decode_is_total() {
                 register[215]
             ]))
     );
-    assert!(decoded.sector_count == extended_card_specific_data_sectors(&register));
-    assert!(decoded.revision == register[192]);
-    assert!(decoded.device_type == register[196]);
-    assert!(decoded.bus_width == register[183]);
-    assert!(decoded.high_speed_timing == register[185]);
-    assert!(decoded.partition_configuration == register[179]);
-    assert!(decoded.boot_size_multiplier == register[226]);
-    assert!(decoded.replay_protected_size_multiplier == register[168]);
+    assert!(decoded.sector_count() == extended_card_specific_data_sectors(&register));
+    assert!(decoded.revision() == register[192]);
+    assert!(decoded.device_type() == register[196]);
+    assert!(decoded.bus_width() == register[183]);
+    assert!(decoded.high_speed_timing() == register[185]);
+    assert!(decoded.partition_configuration() == register[179]);
+    assert!(decoded.boot_size_multiplier() == register[226]);
+    assert!(decoded.replay_protected_size_multiplier() == register[168]);
     match register[183] & 0x0f {
         0 => assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::OneBit),
         1 => assert!(decoded.bus_width_mode() == ExtendedCardSpecificDataBusWidthMode::FourBit),

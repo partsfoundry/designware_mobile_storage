@@ -830,17 +830,17 @@ fn identify_keeps_the_extended_card_specific_data_it_read_for_a_multimedia_card(
     assert_eq!(raw.chunks(32).count(), 16);
     let decoded = card.extended_card_specific_data().unwrap();
     assert_eq!(
-        decoded,
-        card::ExtendedCardSpecificData {
-            sector_count: 99_999,
-            revision: 0,
-            device_type: 0,
-            bus_width: 0,
-            high_speed_timing: 0,
-            partition_configuration: 0,
-            boot_size_multiplier: 0,
-            replay_protected_size_multiplier: 0,
-        }
+        (
+            decoded.sector_count(),
+            decoded.revision(),
+            decoded.device_type(),
+            decoded.bus_width(),
+            decoded.high_speed_timing(),
+            decoded.partition_configuration(),
+            decoded.boot_size_multiplier(),
+            decoded.replay_protected_size_multiplier(),
+        ),
+        (99_999, 0, 0, 0, 0, 0, 0, 0)
     );
     assert_eq!(
         decoded.bus_width_mode(),

@@ -13,6 +13,13 @@ sentence beside it.
   `ExtendedCardSpecificData::bus_width_mode` names the mode the low nibble of the bus width byte
   selects as `card::ExtendedCardSpecificDataBusWidthMode`, with a `Reserved` mode for any other
   nibble; the raw byte stays readable beside it. No transaction is added.
+- Breaking: `card::ExtendedCardSpecificData` keeps its decoded values private and reads each
+  through one accessor named for it, as the decoded-input rule asks: `sector_count`, `revision`,
+  `device_type`, `bus_width`, `high_speed_timing`, `partition_configuration`,
+  `boot_size_multiplier` and `replay_protected_size_multiplier` are methods where they were public
+  fields. The accessors are `const` and `#[must_use]`, the struct keeps its `#[non_exhaustive]`,
+  and each register spelling stays its doc alias. A caller reads `decoded.sector_count()` where it
+  read `decoded.sector_count`.
 
 ## 0.1.0-pre.8
 
