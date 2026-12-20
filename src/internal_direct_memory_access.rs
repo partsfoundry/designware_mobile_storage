@@ -1028,8 +1028,8 @@ mod tests {
         let mut back = vec![0u8; 9 * 512];
         sd::read_blocks(&mut h, &card, 100, back.as_chunks_mut().0).unwrap();
         assert_eq!(back, first);
-        let second = pattern(0xa5, 9 * 512);
-        sd::write_blocks(&mut h, &card, 300, second.as_chunks().0).unwrap();
+        let chain_written = pattern(0xa5, 9 * 512);
+        sd::write_blocks(&mut h, &card, 300, chain_written.as_chunks().0).unwrap();
         for i in 0..2 {
             assert_eq!(
                 memory.read_u32(i * DESCRIPTOR_BYTES) & DESCRIPTOR_OWNED_BY_CONTROLLER,
@@ -1042,7 +1042,7 @@ mod tests {
         drop(bus);
         let mut h = polled_again(h);
         sd::read_blocks(&mut h, &card, 300, back.as_chunks_mut().0).unwrap();
-        assert_eq!(back, second);
+        assert_eq!(back, chain_written);
         assert!(!h.registers_mut().stray_queue_write);
     }
 

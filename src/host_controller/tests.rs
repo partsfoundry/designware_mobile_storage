@@ -840,9 +840,9 @@ fn a_failed_multiple_block_write_is_stopped_and_the_next_write_lands() {
 }
 
 /// A multi-block transfer that finished has had the controller's automatic stop, so a
-/// failure after it (here the card's status check) sends no second `CMD12`.
+/// failure after it (here the card's status check) sends no repeated `CMD12`.
 #[test]
-fn a_finished_multiple_block_transfer_gets_no_second_stop() {
+fn a_finished_multiple_block_transfer_gets_no_repeated_stop() {
     let mut h = take(SimulatedHostController::new(
         CardKind::SdHighCapacity,
         2048,
