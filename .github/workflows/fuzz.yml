@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fuzz:
-    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@17ebcb54a2e5753b2d88722a54f73d792ae1f85 # v35
+    uses: partsfoundry/crate-workflows/.github/workflows/fuzz.yml@17ebcb54a2e5753b2d88722a54f73d792afe1f85 # v35
     with:
       # Crash inputs are public, so a crate that ships unsafe code stays at false and fuzzes nothing here.
       public-crash-inputs: false
