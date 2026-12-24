@@ -37,9 +37,12 @@ the driver polls each descriptor's own bit with `read_u32`, with no barrier in b
 
 The trait is `unsafe` to implement, because the controller reads and writes the region's memory
 with nothing in Rust checking. The implementation makes four promises, for as long as the value
-lives. The bus address it reports is where the controller sees the region's first byte. The
-memory is valid for the region's length. Nothing else reaches the memory: no other mapping, no
-other owner, no other device. And it stays mapped. The driver takes the region by value and keeps
-it for the controller's life, and every transfer stops the IDMAC before it returns. If a stop
-does not clear, the driver leaks the region when you drop the controller or take its window
-back, and never releases it under a controller that may still write it.
+lives. The bus address it reports is where the controller sees the region's first byte. Its
+type is `VirtualDeviceAddress`, from the `memory_address_kinds` crate: the address an
+input-output memory management unit (IOMMU) translates, or the controller's own view of physical
+memory where there is none. The memory is valid for the region's length. Nothing else reaches the
+memory: no other mapping, no other owner, no other device. And it stays mapped. The driver takes
+the region by value and keeps it for the controller's life, and every transfer stops the IDMAC
+before it returns. If a stop does not clear, the driver leaks the region when you drop the
+controller or take its window back, and never releases it under a controller that may still write
+it.

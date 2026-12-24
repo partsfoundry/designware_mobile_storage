@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "designware_mobile_storage"
-version = "0.1.0-pre.9"
+version = "0.1.0-pre.10"
 dependencies = [
  "memory_address_kinds",
 ]
