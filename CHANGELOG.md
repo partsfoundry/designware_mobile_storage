@@ -3,6 +3,16 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.10
+
+- Breaking: `DirectMemoryAccessRegion::direct_memory_access_bus_address` answers a
+  `VirtualDeviceAddress` of `memory_address_kinds`, in place of a `u64`, and so do the address
+  fields of `NewEngineErrorKind::Alignment` and `NewEngineErrorKind::AboveFourGibibytes` and the
+  address `SimulatedHostController::attach_direct_memory_access_region` takes. A bare `u64` or
+  another kind of address passed in its place no longer compiles. What the driver writes to the
+  controller and the `Display` text of the errors do not change; the errors' `Debug` text now names
+  the type and prints the address in hexadecimal.
+
 ## 0.1.0-pre.9
 
 - Identification of an eMMC now keeps the 512 `EXT_CSD` bytes its `CMD8` read returned, instead of

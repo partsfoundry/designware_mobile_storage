@@ -1,6 +1,6 @@
 [package]
 name = "designware_mobile_storage"
-version = "0.1.0-pre.9"
+version = "0.1.0-pre.10"
 edition = "2024"
 rust-version = "1.88"
 description = "SD and eMMC driver logic for the Synopsys DesignWare Mobile Storage Host Controller (dw-mshc): no_std, proven with Kani"
@@ -18,8 +18,12 @@ publish = false     # publishing is held; the pull request that clears a first r
 # block I/O, and the card registers' decoding. It knows no system-on-chip. Host-tested against a
 # simulated controller and card; nothing here dereferences a pointer.
 
-# No dependencies: the device-tree walk and the process layout around this driver are the
-# caller's.
+# The device-tree walk and the process layout around this driver are the caller's.
+
+[dependencies]
+# The address kinds: the region answers a `VirtualDeviceAddress`, not a bare `u64`.
+# `README.md` names this `rev` too; change both together.
+memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
 
 [features]
 # Off by default. Exports `SimulatedHostController`, the simulated controller and card the crate's

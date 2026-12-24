@@ -1103,32 +1103,35 @@ fn every_data_phase_busy_and_direct_memory_access_error_displays_its_sentence() 
 #[test]
 fn every_region_refusal_displays_its_sentence() {
     use crate::internal_direct_memory_access::NewEngineErrorKind as Refusal;
-    let refusals = [
-        (
-            Refusal::NoInternalDirectMemoryAccess { interface_field: 1 },
-            "the controller has no internal DMA controller (field 1)",
-        ),
-        (
-            Refusal::SixtyFourBitAddressing,
-            "64-bit descriptors are not supported",
-        ),
-        (
-            Refusal::Alignment {
-                direct_memory_access_bus_address: 0x1001,
-            },
-            "the region at 0x1001 does not start on a page",
-        ),
-        (
-            Refusal::Size { size_bytes: 4096 },
-            "a region of 4096 bytes is not a descriptor page and data pages",
-        ),
-        (
-            Refusal::AboveFourGibibytes {
-                direct_memory_access_bus_address: 0x1_0000_0000,
-            },
-            "the region at 0x100000000 reaches above 4 GiB",
-        ),
-    ];
+    let refusals =
+        [
+            (
+                Refusal::NoInternalDirectMemoryAccess { interface_field: 1 },
+                "the controller has no internal DMA controller (field 1)",
+            ),
+            (
+                Refusal::SixtyFourBitAddressing,
+                "64-bit descriptors are not supported",
+            ),
+            (
+                Refusal::Alignment {
+                    direct_memory_access_bus_address:
+                        memory_address_kinds::VirtualDeviceAddress::new(0x1001),
+                },
+                "the region at 0x1001 does not start on a page",
+            ),
+            (
+                Refusal::Size { size_bytes: 4096 },
+                "a region of 4096 bytes is not a descriptor page and data pages",
+            ),
+            (
+                Refusal::AboveFourGibibytes {
+                    direct_memory_access_bus_address:
+                        memory_address_kinds::VirtualDeviceAddress::new(0x1_0000_0000),
+                },
+                "the region at 0x100000000 reaches above 4 GiB",
+            ),
+        ];
     for (refusal, sentence) in refusals {
         assert_eq!(text(refusal), sentence);
     }

@@ -8,6 +8,7 @@ use designware_mobile_storage::internal_direct_memory_access::{
 };
 use designware_mobile_storage::sd::{self, BLOCK_BYTES, BlockTransferError, CardKind};
 use designware_mobile_storage::{SimulatedDirectMemoryAccessRegion, SimulatedHostController};
+use memory_address_kinds::VirtualDeviceAddress;
 
 fn first_sector<R: RegisterWindowAndClock>(registers: R) -> Option<[u8; 512]> {
     let (mut host, _id) = HostController::new(registers, 50_000_000, Some(32)).ok()?;
@@ -75,8 +76,10 @@ fn a_failed_block_read_is_reported_and_the_next_one_succeeds() {
 #[test]
 fn blocks_move_through_the_internal_direct_memory_access_controller() {
     let mut simulator = SimulatedHostController::new(CardKind::SdHighCapacity, 8192);
-    let region: SimulatedDirectMemoryAccessRegion =
-        simulator.attach_direct_memory_access_region(u64::from(PAGE_BYTES) * 16, 4);
+    let region: SimulatedDirectMemoryAccessRegion = simulator.attach_direct_memory_access_region(
+        VirtualDeviceAddress::new(u64::from(PAGE_BYTES) * 16),
+        4,
+    );
     let (host, id) = HostController::new(simulator, 50_000_000, None).unwrap();
     let mut host = host.with_internal_direct_memory_access(
         InternalDirectMemoryAccess::new(region, &id).expect("the region fits the controller"),
@@ -145,7 +148,10 @@ fn the_clock_advances_one_microsecond_a_reading() {
 fn the_region_reads_back_the_words_written_to_it() {
     use designware_mobile_storage::internal_direct_memory_access::DirectMemoryAccessRegion;
     let mut simulator = SimulatedHostController::new(CardKind::SdHighCapacity, 8192);
-    let mut region = simulator.attach_direct_memory_access_region(u64::from(PAGE_BYTES) * 16, 1);
+    let mut region = simulator.attach_direct_memory_access_region(
+        VirtualDeviceAddress::new(u64::from(PAGE_BYTES) * 16),
+        1,
+    );
     region.write_u32(8, 0x1234_5678);
     region.write_u32(12, 0x9abc_def0);
     assert_eq!(

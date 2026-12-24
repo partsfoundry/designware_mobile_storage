@@ -19,13 +19,14 @@ use crate::internal_direct_memory_access::{
     DESCRIPTOR_LAST, DESCRIPTOR_OWNED_BY_CONTROLLER, DirectMemoryAccessRegion,
 };
 use crate::registers;
+use memory_address_kinds::VirtualDeviceAddress;
 
 /// What the bus holds and what has been ordered: the driver's writes since its last barrier, and
 /// the device's.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Bus {
     /// The memory's first byte's bus address.
-    pub base: u64,
+    pub base: VirtualDeviceAddress,
     /// The memory.
     pub bytes: Vec<u8>,
     cpu_unfenced: bool,
@@ -46,11 +47,15 @@ pub(crate) struct Memory(Arc<Mutex<Bus>>);
 impl Memory {
     /// `pages` pages at bus address `base`, zero.
     #[must_use]
-    pub(crate) fn new(base: u64, pages: usize) -> Memory {
+    pub(crate) fn new(base: VirtualDeviceAddress, pages: usize) -> Memory {
         Memory(Arc::new(Mutex::new(Bus {
             base,
             bytes: vec![0; pages * 4096],
-            ..Bus::default()
+            cpu_unfenced: false,
+            device_unfenced: false,
+            unfenced_start: false,
+            unfenced_read: false,
+            device_written: 0,
         })))
     }
 
@@ -72,7 +77,7 @@ impl Memory {
 // Rust, so a broken promise here gives the tests wrong data, never undefined behavior.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Memory {
-    fn direct_memory_access_bus_address(&self) -> u64 {
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
         self.bus().base
     }
     fn size_bytes(&self) -> u32 {
@@ -933,9 +938,10 @@ impl SimulatedHostController {
         direct_memory_access_bus_address: u32,
         len: usize,
     ) -> Option<usize> {
-        let off =
-            usize::try_from(u64::from(direct_memory_access_bus_address).checked_sub(bus.base)?)
-                .ok()?;
+        let off = usize::try_from(
+            u64::from(direct_memory_access_bus_address).checked_sub(bus.base.get())?,
+        )
+        .ok()?;
         (off + len <= bus.bytes.len()).then_some(off)
     }
 

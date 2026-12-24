@@ -48,6 +48,17 @@ access (DMA) region you supply. The region implements
 is the only `unsafe` a caller writes; every function in the crate is safe to call, and the crate
 itself has no `unsafe` block. The crate reads no device tree.
 
+The region reports its address as a `VirtualDeviceAddress`, so a bare integer or another kind of
+address does not compile in its place. The type does not check the value: wrap only the address the
+controller sees. The type comes from the `memory_address_kinds` crate, which this crate does not
+re-export. Depend on it at the exact revision this crate's `Cargo.toml` names, because another
+revision is another type to the compiler:
+
+```toml
+[dependencies]
+memory_address_kinds = { git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
+```
+
 Identification of an eMMC keeps the `EXT_CSD` register it reads to size the card.
 `Card::extended_card_specific_data` decodes the fields the driver and a transcript name, from the
 sector count to the two size multipliers, and `Card::extended_card_specific_data_raw` returns the

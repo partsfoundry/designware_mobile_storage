@@ -25,7 +25,7 @@
 //!
 //! let mut registers = SimulatedHostController::new(CardKind::SdHighCapacity, 8192);
 //! // Five pages at bus address 0x8000_0000: the descriptor page and four data pages.
-//! let region = registers.attach_direct_memory_access_region(0x8000_0000, 5);
+//! let region = registers.attach_direct_memory_access_region(memory_address_kinds::VirtualDeviceAddress::new(0x8000_0000), 5);
 //! let (host, identity) = HostController::new(registers, 50_000_000, None).unwrap();
 //! let engine = InternalDirectMemoryAccess::new(region, &identity).unwrap();
 //! let mut host = host.with_internal_direct_memory_access(engine);
@@ -44,6 +44,7 @@ use crate::command::Command;
 use crate::host_controller::DATA_DEADLINE_MICROSECONDS;
 use crate::host_controller::{Error, HostController, Identity, RegisterWindowAndClock};
 use crate::registers;
+use memory_address_kinds::VirtualDeviceAddress;
 
 /// **The DMA region**, as the driver reads and writes it. Offsets are bytes from the region's
 /// first byte; an implementation bounds them. A kernel's might be pages in its direct map; the tests'
@@ -89,10 +90,12 @@ use crate::registers;
 pub unsafe trait DirectMemoryAccessRegion {
     /// The region's first byte as the controller's direct memory access engine addresses it: on the
     /// `VisionFive` 2, its physical address. Behind an address translation unit or a bus offset it
-    /// differs from the processor's physical address, so it does not take that name.
+    /// differs from the processor's physical address, so it does not take that name. Behind an
+    /// input-output memory management unit (IOMMU) this is the address that unit translates;
+    /// without one it is the physical address plus the bus offset, if the board has one.
     #[doc(alias = "bus address")]
     #[doc(alias = "dma_addr_t")]
-    fn direct_memory_access_bus_address(&self) -> u64;
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress;
     /// The region's length in bytes.
     fn size_bytes(&self) -> u32;
     /// Read the little-endian `u32` at `offset`.
@@ -118,7 +121,7 @@ pub enum NoDirectMemoryAccess {}
 // be called.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for NoDirectMemoryAccess {
-    fn direct_memory_access_bus_address(&self) -> u64 {
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
         match *self {}
     }
     fn size_bytes(&self) -> u32 {
@@ -253,7 +256,7 @@ pub enum NewEngineErrorKind {
     #[non_exhaustive]
     Alignment {
         /// The region's bus address.
-        direct_memory_access_bus_address: u64,
+        direct_memory_access_bus_address: VirtualDeviceAddress,
     },
     /// The region is not a descriptor page and 1 to [`MAXIMUM_DESCRIPTORS`] data pages.
     #[non_exhaustive]
@@ -265,7 +268,7 @@ pub enum NewEngineErrorKind {
     #[non_exhaustive]
     AboveFourGibibytes {
         /// The region's bus address.
-        direct_memory_access_bus_address: u64,
+        direct_memory_access_bus_address: VirtualDeviceAddress,
     },
 }
 
@@ -282,7 +285,8 @@ impl core::fmt::Display for NewEngineErrorKind {
             } => {
                 write!(
                     f,
-                    "the region at {direct_memory_access_bus_address:#x} does not start on a page"
+                    "the region at {:#x} does not start on a page",
+                    direct_memory_access_bus_address.get()
                 )
             }
             Self::Size { size_bytes } => write!(
@@ -294,7 +298,8 @@ impl core::fmt::Display for NewEngineErrorKind {
             } => {
                 write!(
                     f,
-                    "the region at {direct_memory_access_bus_address:#x} reaches above 4 GiB"
+                    "the region at {:#x} reaches above 4 GiB",
+                    direct_memory_access_bus_address.get()
                 )
             }
         }
@@ -394,7 +399,7 @@ fn admit<D: DirectMemoryAccessRegion>(
     if !size_bytes.is_multiple_of(PAGE_BYTES) || pages < 2 || pages - 1 > MAXIMUM_DESCRIPTORS {
         return Err(NewEngineErrorKind::Size { size_bytes });
     }
-    let Ok(bus_address) = u32::try_from(base) else {
+    let Ok(bus_address) = u32::try_from(base.get()) else {
         return Err(NewEngineErrorKind::AboveFourGibibytes {
             direct_memory_access_bus_address: base,
         });
@@ -797,7 +802,7 @@ mod tests {
     /// reaches.
     fn polled(pages: usize) -> (HostController<SimulatedHostController>, Card, Memory) {
         let mut simulator = SimulatedHostController::new(CardKind::SdHighCapacity, 4096, 32);
-        let memory = Memory::new(BASE, pages);
+        let memory = Memory::new(VirtualDeviceAddress::new(BASE), pages);
         simulator.memory = Some(memory.clone());
         let (mut h, _) = HostController::new(simulator, 50_000_000, Some(32)).unwrap();
         let card = sd::identify(&mut h, sd::BusWidth::Four).unwrap();
@@ -925,27 +930,30 @@ mod tests {
         };
         let visionfive_2 = id(0x00c4_3cc1);
         let new = |base, pages| {
-            InternalDirectMemoryAccess::new(Memory::new(base, pages), &visionfive_2)
-                .map(|i| i.capacity())
-                .map_err(|e| e.kind())
+            InternalDirectMemoryAccess::new(
+                Memory::new(VirtualDeviceAddress::new(base), pages),
+                &visionfive_2,
+            )
+            .map(|i| i.capacity())
+            .map_err(|e| e.kind())
         };
         assert_eq!(new(0xffff_e000, 2), Ok(PAGE_BYTES));
         assert_eq!(
             new(0xffff_f000, 2),
             Err(NewEngineErrorKind::AboveFourGibibytes {
-                direct_memory_access_bus_address: 0xffff_f000
+                direct_memory_access_bus_address: VirtualDeviceAddress::new(0xffff_f000)
             })
         );
         assert_eq!(
             new(0x1_0000_0000, 2),
             Err(NewEngineErrorKind::AboveFourGibibytes {
-                direct_memory_access_bus_address: 0x1_0000_0000
+                direct_memory_access_bus_address: VirtualDeviceAddress::new(0x1_0000_0000)
             })
         );
         assert_eq!(
             new(BASE + 8, 2),
             Err(NewEngineErrorKind::Alignment {
-                direct_memory_access_bus_address: BASE + 8
+                direct_memory_access_bus_address: VirtualDeviceAddress::new(BASE + 8)
             })
         );
         assert_eq!(
@@ -961,7 +969,7 @@ mod tests {
             })
         );
         assert_eq!(new(BASE, 257), Ok(256 * PAGE_BYTES));
-        let m = Memory::new(BASE, 2);
+        let m = Memory::new(VirtualDeviceAddress::new(BASE), 2);
         assert_eq!(
             new_kind(m.clone(), &id(2 << 16)),
             Some(NewEngineErrorKind::NoInternalDirectMemoryAccess { interface_field: 2 })
@@ -982,7 +990,7 @@ mod tests {
     /// its reason without the region.
     #[test]
     fn a_refused_region_is_handed_back() {
-        let region = Memory::new(BASE + 8, 2);
+        let region = Memory::new(VirtualDeviceAddress::new(BASE + 8), 2);
         let id = Identity {
             version_id: 0,
             hardware_configuration: 0x00c4_3cc1,
@@ -1000,10 +1008,8 @@ mod tests {
         };
         assert_eq!(
             std::format!("{error:?}"),
-            std::format!(
-                "NewEngineError {{ kind: Alignment {{ direct_memory_access_bus_address: {} }}, .. }}",
-                BASE + 8
-            )
+            "NewEngineError { kind: Alignment { direct_memory_access_bus_address: \
+             VirtualDeviceAddress(0x80000008) }, .. }"
         );
         assert_eq!(
             std::format!("{error}"),
@@ -1011,7 +1017,10 @@ mod tests {
         );
         assert!(core::error::Error::source(&error).is_none());
         let back = error.into_inner();
-        assert_eq!(back.direct_memory_access_bus_address(), BASE + 8);
+        assert_eq!(
+            back.direct_memory_access_bus_address(),
+            VirtualDeviceAddress::new(BASE + 8)
+        );
         assert_eq!(back.size_bytes(), 2 * PAGE_BYTES);
     }
 

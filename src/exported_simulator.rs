@@ -6,6 +6,8 @@
 
 use core::fmt;
 
+use memory_address_kinds::VirtualDeviceAddress;
+
 use crate::host_controller::RegisterWindowAndClock;
 use crate::internal_direct_memory_access::DirectMemoryAccessRegion;
 use crate::sd::{BLOCK_BYTES, CardKind};
@@ -114,7 +116,7 @@ impl SimulatedHostController {
     #[must_use]
     pub fn attach_direct_memory_access_region(
         &mut self,
-        direct_memory_access_bus_address: u64,
+        direct_memory_access_bus_address: VirtualDeviceAddress,
         pages: usize,
     ) -> SimulatedDirectMemoryAccessRegion {
         let memory = simulator::Memory::new(direct_memory_access_bus_address, pages);
@@ -154,7 +156,7 @@ pub struct SimulatedDirectMemoryAccessRegion(simulator::Memory);
 // device in safe Rust, so a broken promise here gives a test wrong data, never undefined behavior.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for SimulatedDirectMemoryAccessRegion {
-    fn direct_memory_access_bus_address(&self) -> u64 {
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
         self.0.direct_memory_access_bus_address()
     }
     fn size_bytes(&self) -> u32 {
@@ -192,7 +194,10 @@ mod tests {
     #[test]
     fn the_region_a_caller_is_given_orders_memory_at_each_barrier() {
         let mut simulator = SimulatedHostController::new(CardKind::SdHighCapacity, 8192);
-        let region = simulator.attach_direct_memory_access_region(u64::from(PAGE_BYTES) * 16, 4);
+        let region = simulator.attach_direct_memory_access_region(
+            VirtualDeviceAddress::new(u64::from(PAGE_BYTES) * 16),
+            4,
+        );
         let memory = region.0.clone();
         let (host, id) = HostController::new(simulator, 50_000_000, None).unwrap();
         let mut host = host.with_internal_direct_memory_access(

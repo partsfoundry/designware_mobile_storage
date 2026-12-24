@@ -13,6 +13,7 @@ use crate::internal_direct_memory_access::{
 };
 use crate::registers::{COMMAND_DATA_EXPECTED, COMMAND_WRITE};
 use crate::sd::can_address_blocks;
+use memory_address_kinds::VirtualDeviceAddress;
 
 /// Falsification: replayable `falsifications/proofs.a_queue_step_never_overruns_the_queue_or_the_buffer.patch`
 /// A FIFO step never moves more than is owed, and a write step never more than the FIFO has
@@ -280,14 +281,14 @@ impl RegisterWindowAndClock for AdversarialWindowAndClock {
 /// 4 GiB, so a chain is one or two descriptors. Each access asserts that the driver asked for
 /// bytes inside the region, which the trait leaves the implementation to bound.
 struct AdversarialRegion {
-    direct_memory_access_bus_address: u64,
+    direct_memory_access_bus_address: VirtualDeviceAddress,
 }
 
 // SAFETY: no memory stands behind it and no controller reads it; every word read is the model
 // checker's choice and every write is dropped.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for AdversarialRegion {
-    fn direct_memory_access_bus_address(&self) -> u64 {
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
         self.direct_memory_access_bus_address
     }
 
@@ -370,10 +371,12 @@ fn the_direct_memory_access_wait_returns_once_its_deadline_has_passed() {
         past_from + count as usize,
     );
     let host = adversarial_host(window);
-    let direct_memory_access_bus_address: u64 = kani::any();
+    let direct_memory_access_bus_address = kani::any::<VirtualDeviceAddress>();
     kani::assume(
-        direct_memory_access_bus_address.is_multiple_of(u64::from(PAGE_BYTES))
-            && direct_memory_access_bus_address < 1 << 31,
+        direct_memory_access_bus_address
+            .get()
+            .is_multiple_of(u64::from(PAGE_BYTES))
+            && direct_memory_access_bus_address.get() < 1 << 31,
     );
     let identity = crate::host_controller::Identity {
         version_id: 0,
@@ -757,7 +760,7 @@ fn adversarial_direct_memory_access_host()
         kani::assume(false);
         unreachable!()
     };
-    let direct_memory_access_bus_address: u64 = kani::any();
+    let direct_memory_access_bus_address = kani::any::<VirtualDeviceAddress>();
     let Ok(engine) = InternalDirectMemoryAccess::new(
         AdversarialRegion {
             direct_memory_access_bus_address,
@@ -1274,14 +1277,14 @@ impl RegisterWindowAndClock for ModeledCard {
 /// done at the first look, and each access asserts it is inside the region, as
 /// [`AdversarialRegion`]'s do. The data the card sends is not what these harnesses are about.
 struct ClosedRegion {
-    direct_memory_access_bus_address: u64,
+    direct_memory_access_bus_address: VirtualDeviceAddress,
 }
 
 // SAFETY: no memory stands behind it and no controller reads it; every word reads zero and every
 // write is dropped.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for ClosedRegion {
-    fn direct_memory_access_bus_address(&self) -> u64 {
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
         self.direct_memory_access_bus_address
     }
 
@@ -1321,7 +1324,7 @@ fn modeled_card_host() -> HostController<ModeledCard, ClosedRegion> {
         kani::assume(false);
         unreachable!()
     };
-    let direct_memory_access_bus_address: u64 = kani::any();
+    let direct_memory_access_bus_address = kani::any::<VirtualDeviceAddress>();
     let Ok(engine) = InternalDirectMemoryAccess::new(
         ClosedRegion {
             direct_memory_access_bus_address,
