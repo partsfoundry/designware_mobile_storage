@@ -457,7 +457,7 @@ fn a_finished_write_reports_the_card_busy_for_two_status_readings() {
 /// A memory of two descriptor pages and four data pages behind `s`, the IDMAC pointed at its first
 /// descriptor and selected and enabled as `control` and `bus_mode` say.
 fn attach(s: &mut SimulatedHostController, control: u32, bus_mode: u32) -> Memory {
-    let memory = Memory::new(u64::from(BASE), 6);
+    let memory = Memory::new(VirtualDeviceAddress::new(u64::from(BASE)), 6);
     s.memory = Some(memory.clone());
     s.write(DESCRIPTOR_LIST_BASE_PHYSICAL_ADDRESS_REGISTER, BASE);
     s.write(CONTROL_REGISTER, control);

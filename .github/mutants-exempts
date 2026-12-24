@@ -47,8 +47,6 @@ src/host_controller.rs: replace > with >= in queue_step # a queue count equal to
 src/host_controller.rs: replace < with <= in queue_step # at `length_bytes == remaining_bytes` both branches return the same number
 
 # Unreachable: `NoDirectMemoryAccess` is uninhabited, so no value exists to call these on.
-src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::direct_memory_access_bus_address -> u64 with 0 # a method of an uninhabited type is never called
-src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::direct_memory_access_bus_address -> u64 with 1 # a method of an uninhabited type is never called
 src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::size_bytes -> u32 with 0 # a method of an uninhabited type is never called
 src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::size_bytes -> u32 with 1 # a method of an uninhabited type is never called
 src/internal_direct_memory_access.rs: replace <impl DirectMemoryAccessRegion for NoDirectMemoryAccess>::read_u32 -> u32 with 0 # a method of an uninhabited type is never called
