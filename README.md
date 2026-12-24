@@ -48,9 +48,10 @@ access (DMA) region you supply. The region implements
 is the only `unsafe` a caller writes; every function in the crate is safe to call, and the crate
 itself has no `unsafe` block. The crate reads no device tree.
 
-The region reports its address as a `VirtualDeviceAddress`, so a processor address does not
-compile in its place. The type comes from the `memory_address_kinds` crate, which this crate does
-not re-export. Depend on it at the exact revision this crate's `Cargo.toml` names, because another
+The region reports its address as a `VirtualDeviceAddress`, so a bare integer or another kind of
+address does not compile in its place. The type does not check the value: wrap only the address the
+controller sees. The type comes from the `memory_address_kinds` crate, which this crate does not
+re-export. Depend on it at the exact revision this crate's `Cargo.toml` names, because another
 revision is another type to the compiler:
 
 ```toml
