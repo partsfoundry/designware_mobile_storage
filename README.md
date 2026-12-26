@@ -51,12 +51,13 @@ itself has no `unsafe` block. The crate reads no device tree.
 The region reports its address as a `VirtualDeviceAddress`, so a bare integer or another kind of
 address does not compile in its place. The type does not check the value: wrap only the address the
 controller sees. The type comes from the `memory_address_kinds` crate, which this crate does not
-re-export. Depend on it at the exact revision this crate's `Cargo.toml` names, because another
-revision is another type to the compiler:
+re-export. Depend on the release tag this crate's `Cargo.toml` names, because another tag, or a
+`rev` of the same commit, gives a different `VirtualDeviceAddress` type that does not match the one
+this crate takes:
 
 ```toml
 [dependencies]
-memory_address_kinds = { git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
+memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", tag = "v0.1.0-pre.1" }
 ```
 
 Identification of an eMMC keeps the `EXT_CSD` register it reads to size the card.
