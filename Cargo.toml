@@ -1,6 +1,6 @@
 [package]
 name = "designware_mobile_storage"
-version = "0.1.0-pre.10"
+version = "0.1.0-pre.11"
 edition = "2024"
 rust-version = "1.88"
 description = "SD and eMMC driver logic for the Synopsys DesignWare Mobile Storage Host Controller (dw-mshc): no_std, proven with Kani"
@@ -22,8 +22,9 @@ publish = false     # publishing is held; the pull request that clears a first r
 
 [dependencies]
 # The address kinds: the region answers a `VirtualDeviceAddress`, not a bare `u64`.
-# `README.md` names this `rev` too; change both together.
-memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
+# `README.md` and `fuzz/Cargo.lock` name this release tag too. Dependabot moves neither, so change
+# them in the same pull request.
+memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", tag = "v0.1.0-pre.1" }
 
 [features]
 # Off by default. Exports `SimulatedHostController`, the simulated controller and card the crate's
