@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.11
 
 - Breaking: `memory_address_kinds` is pinned by its release tag `v0.1.0-pre.1` in place of a commit.
   A caller that pins it by `rev` must name the same `tag`, because Cargo reads the two as different
