@@ -174,10 +174,10 @@ Version 0.1.0-pre.10 (tag `v0.1.0-pre.10`) ran on the same board on 2026-12-27 U
 read only:
 
 - eMMC: 30,777,344 blocks, 1-bit at 24,750,000 Hz, `EXT_CSD` revision 8, `DEVICE_TYPE` `0x57`.
-- microSD: SDHC, 29,820 MiB, 4-bit at 24,750,000 Hz. 16,384 blocks read at 11,238 KiB/s polled and
+- microSD: Secure Digital High Capacity (SDHC), 29,820 MiB, 4-bit at 24,750,000 Hz. 16,384 blocks read at 11,238 KiB/s polled and
   11,121 KiB/s through the IDMAC.
 - An injected data timeout recovered on both slots.
-- The card clock was 49,500,000 Hz where the device tree asks 50,000,000 Hz (396 MHz divided by 8).
+- The card clock was 49,500,000 Hz where the device tree asks 50,000,000 Hz (396 megahertz divided by 8).
 
 ## BUGS
 
