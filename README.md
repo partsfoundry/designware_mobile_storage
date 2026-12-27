@@ -170,6 +170,15 @@ at a 49.5 megahertz card clock.
 | busy: 8 eight-block `CMD25` writes, polled | microSD | 408 / 410 / 411 microseconds |
 | busy against the default deadline | microSD | the longest, 3536 microseconds, is 0.35% of the 1 second default |
 
+Version 0.1.0-pre.10 (tag `v0.1.0-pre.10`) ran on the same board on 2026-12-27 UTC, one run,
+read only:
+
+- eMMC: 30,777,344 blocks, 1-bit at 24,750,000 Hz, `EXT_CSD` revision 8, `DEVICE_TYPE` `0x57`.
+- microSD: SDHC, 29,820 MiB, 4-bit at 24,750,000 Hz. 16,384 blocks read at 11,238 KiB/s polled and
+  11,121 KiB/s through the IDMAC.
+- An injected data timeout recovered on both slots.
+- The card clock was 49,500,000 Hz where the device tree asks 50,000,000 Hz (396 MHz divided by 8).
+
 ## BUGS
 
 - `identify` runs default speed only: 25 megahertz, 4-bit SD, 1-bit eMMC. No tuning, ultra high
