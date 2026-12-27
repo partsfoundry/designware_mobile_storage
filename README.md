@@ -177,6 +177,10 @@ at a 49.5 megahertz card clock.
 - Polled, with interrupts masked. `HostController::is_card_present` reads the card-detect line when
   asked, and nothing watches it. Hot removal is untested on a board, and a card pulled during a
   transfer surfaces as `NoResponse`. No write-protect handling.
+- On the VisionFive 2, `is_card_present` answers `true` for an empty slot. `CDETECT` read `0x0`
+  (bit 0 clear, card present) on the empty microSD slot and on the eMMC socket with its module
+  removed (2026-12-27 UTC). Learn that a slot is empty from `identify` failing. That the board
+  leaves the line unconnected is inferred; the schematic was not checked.
 - The default deadlines come from the SD specification, and no eMMC busy time has been measured.
   `HostController::set_deadlines` lengthens them.
 - The driver refuses a 16- or 64-bit FIFO. The IDMAC builds only 32-bit descriptors, so its region
