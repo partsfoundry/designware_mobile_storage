@@ -551,17 +551,17 @@ pub(crate) const fn descriptor(
         PAGE_BYTES
     };
     let next = if last { 0 } else { i + 1 };
-    let buffer_address = region_direct_memory_access_bus_address
+    let buffer_direct_memory_access_bus_address = region_direct_memory_access_bus_address
         .checked_add(PAGE_BYTES as u64 * (i as u64 + 1))
         .expect("the admitted region lies below 4 GiB");
-    let next_descriptor_address = region_direct_memory_access_bus_address
+    let next_descriptor_direct_memory_access_bus_address = region_direct_memory_access_bus_address
         .checked_add(DESCRIPTOR_BYTES as u64 * next as u64)
         .expect("the admitted region lies below 4 GiB");
     [
         word_0,
         size,
-        buffer_address.get() as u32,
-        next_descriptor_address.get() as u32,
+        buffer_direct_memory_access_bus_address.get() as u32,
+        next_descriptor_direct_memory_access_bus_address.get() as u32,
     ]
 }
 
