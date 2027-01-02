@@ -65,11 +65,12 @@ fn an_admitted_range_is_inside_the_card_and_the_command_argument() {
 fn a_chain_describes_its_bytes_inside_the_region() {
     let pages: u32 = kani::any();
     kani::assume((1..=MAXIMUM_DESCRIPTORS).contains(&pages));
-    let region_direct_memory_access_bus_address: u32 = kani::any();
-    kani::assume(region_direct_memory_access_bus_address.is_multiple_of(PAGE_BYTES));
+    let region_direct_memory_access_bus_address = kani::any::<VirtualDeviceAddress>();
+    kani::assume(region_direct_memory_access_bus_address.is_multiple_of(u64::from(PAGE_BYTES)));
     kani::assume(
-        u64::from(region_direct_memory_access_bus_address) + u64::from((pages + 1) * PAGE_BYTES)
-            <= 1 << 32,
+        region_direct_memory_access_bus_address
+            .checked_add(u64::from((pages + 1) * PAGE_BYTES))
+            .is_some_and(|end| end <= VirtualDeviceAddress::new(1 << 32)),
     );
     let length_bytes: u32 = kani::any();
     kani::assume((1..=pages * PAGE_BYTES).contains(&length_bytes));
@@ -83,19 +84,15 @@ fn a_chain_describes_its_bytes_inside_the_region() {
         count,
         length_bytes,
     );
+    let base = u32::try_from(region_direct_memory_access_bus_address.get())
+        .expect("the assumption keeps the region below 4 GiB");
     assert!((1..=PAGE_BYTES).contains(&size));
-    assert!(
-        buffer >= region_direct_memory_access_bus_address + PAGE_BYTES
-            && buffer - region_direct_memory_access_bus_address + size <= (pages + 1) * PAGE_BYTES
-    );
+    assert!(buffer >= base + PAGE_BYTES && buffer - base + size <= (pages + 1) * PAGE_BYTES);
     if i + 1 == count {
         assert!(i * PAGE_BYTES + size == length_bytes);
         assert!(word_0 & crate::internal_direct_memory_access::DESCRIPTOR_LAST != 0);
     } else {
-        assert!(
-            size == PAGE_BYTES
-                && next == region_direct_memory_access_bus_address + (i + 1) * DESCRIPTOR_BYTES
-        );
+        assert!(size == PAGE_BYTES && next == base + (i + 1) * DESCRIPTOR_BYTES);
         assert!(word_0 & crate::internal_direct_memory_access::DESCRIPTOR_LAST == 0);
     }
 }
@@ -373,10 +370,8 @@ fn the_direct_memory_access_wait_returns_once_its_deadline_has_passed() {
     let host = adversarial_host(window);
     let direct_memory_access_bus_address = kani::any::<VirtualDeviceAddress>();
     kani::assume(
-        direct_memory_access_bus_address
-            .get()
-            .is_multiple_of(u64::from(PAGE_BYTES))
-            && direct_memory_access_bus_address.get() < 1 << 31,
+        direct_memory_access_bus_address.is_multiple_of(u64::from(PAGE_BYTES))
+            && direct_memory_access_bus_address < VirtualDeviceAddress::new(1 << 31),
     );
     let identity = crate::host_controller::Identity {
         version_id: 0,

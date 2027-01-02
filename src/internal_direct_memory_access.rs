@@ -282,26 +282,20 @@ impl core::fmt::Display for NewEngineErrorKind {
             Self::SixtyFourBitAddressing => f.write_str("64-bit descriptors are not supported"),
             Self::Alignment {
                 direct_memory_access_bus_address,
-            } => {
-                write!(
-                    f,
-                    "the region at {:#x} does not start on a page",
-                    direct_memory_access_bus_address.get()
-                )
-            }
+            } => write!(
+                f,
+                "the region at {direct_memory_access_bus_address:?} does not start on a page"
+            ),
             Self::Size { size_bytes } => write!(
                 f,
                 "a region of {size_bytes} bytes is not a descriptor page and data pages"
             ),
             Self::AboveFourGibibytes {
                 direct_memory_access_bus_address,
-            } => {
-                write!(
-                    f,
-                    "the region at {:#x} reaches above 4 GiB",
-                    direct_memory_access_bus_address.get()
-                )
-            }
+            } => write!(
+                f,
+                "the region at {direct_memory_access_bus_address:?} reaches above 4 GiB"
+            ),
         }
     }
 }
@@ -340,7 +334,7 @@ pub struct InternalDirectMemoryAccess<D> {
 /// Kani 0.68 cannot compile.
 struct Held<D> {
     region: D,
-    direct_memory_access_bus_address: u32,
+    direct_memory_access_bus_address: VirtualDeviceAddress,
 }
 
 /// Where the region sits on the bus and how much one transfer moves. The region itself is left
@@ -378,7 +372,7 @@ impl<D> Drop for InternalDirectMemoryAccess<D> {
 fn admit<D: DirectMemoryAccessRegion>(
     region: &D,
     id: &Identity,
-) -> Result<(u32, u32), NewEngineErrorKind> {
+) -> Result<(VirtualDeviceAddress, u32), NewEngineErrorKind> {
     let interface = registers::direct_memory_access_interface(id.hardware_configuration);
     if interface != 0 {
         return Err(NewEngineErrorKind::NoInternalDirectMemoryAccess {
@@ -399,17 +393,17 @@ fn admit<D: DirectMemoryAccessRegion>(
     if !size_bytes.is_multiple_of(PAGE_BYTES) || pages < 2 || pages - 1 > MAXIMUM_DESCRIPTORS {
         return Err(NewEngineErrorKind::Size { size_bytes });
     }
-    let Ok(bus_address) = u32::try_from(base.get()) else {
+    let Some(end) = base.checked_add(u64::from(size_bytes - 1)) else {
         return Err(NewEngineErrorKind::AboveFourGibibytes {
             direct_memory_access_bus_address: base,
         });
     };
-    if bus_address.checked_add(size_bytes - 1).is_none() {
+    if end > VirtualDeviceAddress::new(u64::from(u32::MAX)) {
         return Err(NewEngineErrorKind::AboveFourGibibytes {
             direct_memory_access_bus_address: base,
         });
     }
-    Ok((bus_address, size_bytes))
+    Ok((base, size_bytes))
 }
 
 impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
@@ -465,7 +459,7 @@ impl<D: DirectMemoryAccessRegion> InternalDirectMemoryAccess<D> {
     }
 
     /// Where the IDMAC sees the region's first byte.
-    fn region_direct_memory_access_bus_address(&self) -> u32 {
+    fn region_direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
         self.held().direct_memory_access_bus_address
     }
 
@@ -536,7 +530,7 @@ pub(crate) const fn descriptors_for(length_bytes: u32) -> u32 {
 /// each holds a page except the last, which holds what is left.
 #[must_use]
 pub(crate) const fn descriptor(
-    region_direct_memory_access_bus_address: u32,
+    region_direct_memory_access_bus_address: VirtualDeviceAddress,
     i: u32,
     count: u32,
     length_bytes: u32,
@@ -557,11 +551,17 @@ pub(crate) const fn descriptor(
         PAGE_BYTES
     };
     let next = if last { 0 } else { i + 1 };
+    let buffer_direct_memory_access_bus_address = region_direct_memory_access_bus_address
+        .checked_add(PAGE_BYTES as u64 * (i as u64 + 1))
+        .expect("the admitted region lies below 4 GiB");
+    let next_descriptor_direct_memory_access_bus_address = region_direct_memory_access_bus_address
+        .checked_add(DESCRIPTOR_BYTES as u64 * next as u64)
+        .expect("the admitted region lies below 4 GiB");
     [
         word_0,
         size,
-        region_direct_memory_access_bus_address + PAGE_BYTES * (i + 1),
-        region_direct_memory_access_bus_address + DESCRIPTOR_BYTES * next,
+        buffer_direct_memory_access_bus_address.get() as u32,
+        next_descriptor_direct_memory_access_bus_address.get() as u32,
     ]
 }
 
@@ -615,7 +615,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     /// interrupt enable clear; `IDSTS` is raw.
     pub(crate) fn internal_direct_memory_access_start(
         &mut self,
-        region_direct_memory_access_bus_address: u32,
+        region_direct_memory_access_bus_address: VirtualDeviceAddress,
     ) -> Result<(), Error> {
         self.registers.write(
             registers::BUS_MODE_REGISTER,
@@ -642,7 +642,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
         );
         self.registers.write(
             registers::DESCRIPTOR_LIST_BASE_PHYSICAL_ADDRESS_REGISTER,
-            region_direct_memory_access_bus_address,
+            region_direct_memory_access_bus_address.get() as u32,
         );
         let control = self.registers.read(registers::CONTROL_REGISTER);
         self.registers.write(
@@ -879,7 +879,7 @@ mod tests {
         assert!(
             engine_text.contains(
                 "Some(InternalDirectMemoryAccess { region_direct_memory_access_bus_address: \
-                 2147483648, capacity_bytes: 12288, .. })"
+                 VirtualDeviceAddress(0x80000000), capacity_bytes: 12288, .. })"
             ),
             "{engine_text}"
         );
@@ -904,12 +904,18 @@ mod tests {
         let b = BASE as u32;
         assert_eq!(descriptors_for(4608), 2);
         assert_eq!(
-            descriptor(b, 0, 2, 4608),
+            descriptor(VirtualDeviceAddress::new(BASE), 0, 2, 4608),
             [0x8000_001a, 4096, b + 0x1000, b + 0x10]
         );
-        assert_eq!(descriptor(b, 1, 2, 4608), [0x8000_0014, 512, b + 0x2000, b]);
+        assert_eq!(
+            descriptor(VirtualDeviceAddress::new(BASE), 1, 2, 4608),
+            [0x8000_0014, 512, b + 0x2000, b]
+        );
         // One block: first and last at once, and the only one that reports.
-        assert_eq!(descriptor(b, 0, 1, 512), [0x8000_001c, 512, b + 0x1000, b]);
+        assert_eq!(
+            descriptor(VirtualDeviceAddress::new(BASE), 0, 1, 512),
+            [0x8000_001c, 512, b + 0x1000, b]
+        );
     }
 
     /// The 4 GiB edge is the one an 8 gigabyte `VisionFive` 2 could reach: a region ending exactly there is
@@ -1013,7 +1019,7 @@ mod tests {
         );
         assert_eq!(
             std::format!("{error}"),
-            std::format!("the region at {:#x} does not start on a page", BASE + 8)
+            "the region at VirtualDeviceAddress(0x80000008) does not start on a page"
         );
         assert!(core::error::Error::source(&error).is_none());
         let back = error.into_inner();

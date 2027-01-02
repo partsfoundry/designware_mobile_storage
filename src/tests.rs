@@ -1118,7 +1118,7 @@ fn every_region_refusal_displays_its_sentence() {
                     direct_memory_access_bus_address:
                         memory_address_kinds::VirtualDeviceAddress::new(0x1001),
                 },
-                "the region at 0x1001 does not start on a page",
+                "the region at VirtualDeviceAddress(0x1001) does not start on a page",
             ),
             (
                 Refusal::Size { size_bytes: 4096 },
@@ -1129,7 +1129,7 @@ fn every_region_refusal_displays_its_sentence() {
                     direct_memory_access_bus_address:
                         memory_address_kinds::VirtualDeviceAddress::new(0x1_0000_0000),
                 },
-                "the region at 0x100000000 reaches above 4 GiB",
+                "the region at VirtualDeviceAddress(0x100000000) reaches above 4 GiB",
             ),
         ];
     for (refusal, sentence) in refusals {

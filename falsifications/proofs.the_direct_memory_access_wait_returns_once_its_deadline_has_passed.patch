@@ -6,10 +6,13 @@ as long as it likes.
 
 Expected to fail: `the driver read the clock again after its deadline had passed`, in the
 adversarial clock.
+
+Region: 1 src/internal_direct_memory_access.rs HostController::internal_direct_memory_access_wait sha256:9a4be886a3c7c2f9b5d5cfcee2fdb8d2381cc3540fd0f980418d694508b419ef
+
 diff --git a/src/internal_direct_memory_access.rs b/src/internal_direct_memory_access.rs
 --- a/src/internal_direct_memory_access.rs
 +++ b/src/internal_direct_memory_access.rs
-@@ -715,7 +715,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
+@@ -715,7 +715,7 @@
                  return Ok(());
              }
              let now = self.registers.now_microseconds();

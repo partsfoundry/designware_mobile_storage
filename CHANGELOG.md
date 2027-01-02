@@ -3,6 +3,15 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- The driver keeps the region's `VirtualDeviceAddress` through its descriptor arithmetic and its
+  4 GiB check, and calls `get` only where a 32-bit register or descriptor word needs it. The
+  `Display` text of `NewEngineErrorKind::Alignment` and `NewEngineErrorKind::AboveFourGibibytes`
+  now names the type and prints the address in hexadecimal, as `Debug` does. The `Debug` text of
+  `InternalDirectMemoryAccess` now names the type and prints the region's address in
+  hexadecimal.
+
 ## 0.1.0-pre.11
 
 - Breaking: `memory_address_kinds` is pinned by its release tag `v0.1.0-pre.1` in place of a commit.

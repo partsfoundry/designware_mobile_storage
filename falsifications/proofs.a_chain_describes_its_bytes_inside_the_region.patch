@@ -6,10 +6,13 @@ descriptor the card will never fill.
 
 Expected to fail: `assert!(i * PAGE_BYTES + size == length_bytes)`, on any `length_bytes` that is not a multiple of a page.
 
+Region: 1 src/internal_direct_memory_access.rs - sha256:95e8948a09919f6f90c71f81a805c611f584414aa0ea7818533620ee3c8b57a6
+
 diff --git a/src/internal_direct_memory_access.rs b/src/internal_direct_memory_access.rs
+index 35766b4..f4de2a5 100644
 --- a/src/internal_direct_memory_access.rs
 +++ b/src/internal_direct_memory_access.rs
-@@ -551,11 +551,7 @@ pub(crate) const fn descriptor(
+@@ -545,11 +545,7 @@
      } else {
          word_0 |= DESCRIPTOR_DISABLE_INTERRUPT_ON_COMPLETION;
      }
@@ -20,5 +23,5 @@ diff --git a/src/internal_direct_memory_access.rs b/src/internal_direct_memory_a
 -    };
 +    let size = PAGE_BYTES;
      let next = if last { 0 } else { i + 1 };
-     [
-         word_0,
+     let buffer_direct_memory_access_bus_address = region_direct_memory_access_bus_address
+         .checked_add(PAGE_BYTES as u64 * (i as u64 + 1))

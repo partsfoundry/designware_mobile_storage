@@ -881,7 +881,7 @@ impl<R: RegisterWindowAndClock, D: DirectMemoryAccessRegion> HostController<R, D
     pub(crate) fn issue(
         &mut self,
         command: &Command,
-        internal_direct_memory_access_chain: Option<u32>,
+        internal_direct_memory_access_chain: Option<memory_address_kinds::VirtualDeviceAddress>,
     ) -> Result<[u32; 4], Error> {
         self.wait_not_busy(Error::BusyBeforeCommand {
             command: command.index,
